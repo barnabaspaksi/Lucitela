@@ -1,0 +1,66 @@
+html, body {
+	margin: 0;
+	height: 100%;
+	overflow: hidden;
+	background: #000;
+	font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+#app canvas {
+	display: block;
+}
+
+#hud {
+	position: fixed;
+	left: 20px;
+	bottom: 18px;
+	color: #f3eadb;
+	pointer-events: none;
+	text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
+}
+
+#hud .brand {
+	font-size: 22px;
+	font-weight: 300;
+	letter-spacing: 0.08em;
+}
+
+#hud .brand span {
+	font-size: 12px;
+	letter-spacing: 0.18em;
+	text-transform: uppercase;
+	opacity: 0.65;
+	margin-left: 8px;
+}
+
+#hud-status {
+	margin-top: 4px;
+	font-size: 12px;
+	opacity: 0.8;
+	font-variant-numeric: tabular-nums;
+}
+
+.lil-gui {
+	--background-color: rgba(18, 16, 14, 0.88);
+	--title-background-color: #2a221a;
+	--widget-color: #3a3028;
+	--hover-color: #4a3d32;
+	--focus-color: #5a4a3c;
+	--number-color: #f0c37a;
+	--string-color: #e8d2a8;
+	--font-size: 11.5px;
+}
+
+.lil-gui.root {
+	max-height: calc(100vh - 16px);
+	overflow-y: auto;
+}
+
+.kelvin-swatch {
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+	margin-left: 6px;
+	flex-shrink: 0;
+	box-shadow: 0 0 6px currentColor;
+}

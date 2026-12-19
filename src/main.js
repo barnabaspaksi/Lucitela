@@ -1,0 +1,272 @@
+import {
+	WebGLRenderer, Scene, PerspectiveCamera, Color, AgXToneMapping, PCFSoftShadowMap, SRGBColorSpace, AmbientLight,
+} from 'three';
+import { kelvinToLinearRGB } from './kelvin.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
+import { WebGLPathTracer } from 'three-gpu-pathtracer';
+import { createRoom, ROOM } from './room.js';
+import { createLamp, MAX_BULBS } from './lamp.js';
+import { defaultState } from './presets.js';
+import { buildGui } from './ui.js';
+import './style.css';
+
+const STORAGE_KEY = 'lucitela.design.v1';
+
+const renderer = new WebGLRenderer( { antialias: true, preserveDrawingBuffer: true } );
+renderer.setPixelRatio( Math.min( window.devicePixelRatio, 2 ) );
+renderer.setSize( window.innerWidth, window.innerHeight );
+renderer.toneMapping = AgXToneMapping;
+renderer.outputColorSpace = SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = PCFSoftShadowMap;
+document.getElementById( 'app' ).appendChild( renderer.domElement );
+RectAreaLightUniformsLib.init();
+
+const scene = new Scene();
+scene.background = new Color( 0 );
+
+const camera = new PerspectiveCamera( 50, window.innerWidth / window.innerHeight, 0.05, 50 );
+camera.position.set( 0.55, 1.4, 0.75 );
+
+const LAMP_POS = [ - 1.2, 0, - 1.05 ];
+const controls = new OrbitControls( camera, renderer.domElement );
+controls.target.set( LAMP_POS[ 0 ] + 0.1, 0.95, LAMP_POS[ 2 ] );
+controls.enableDamping = true;
+controls.maxDistance = 4;
+controls.minDistance = 0.4;
+controls.maxPolarAngle = Math.PI * 0.92;
+controls.update();
+
+const room = createRoom();
+const lamp = createLamp();
+lamp.group.position.set( ...LAMP_POS );
+const ambient = new AmbientLight( '#fff', 0 );
+scene.add( room.group, lamp.group, ambient );
+
+const pathTracer = new WebGLPathTracer( renderer );
+pathTracer.filterGlossyFactor = 0.5;
+pathTracer.transmissiveBounces = 12;
+pathTracer.minSamples = 1;
+pathTracer.renderDelay = 0;
+pathTracer.fadeDuration = 250;
+pathTracer.dynamicLowRes = true;
+pathTracer.lowResScale = 0.35;
+pathTracer.tiles.set( 2, 2 );
+
+// ---- state ----
+
+function loadState() {
+
+	const base = defaultState();
+	try {
+
+		const saved = JSON.parse( localStorage.getItem( STORAGE_KEY ) );
+		if ( saved ) {
+
+			for ( const k of Object.keys( base ) ) {
+
+				if ( typeof base[ k ] === 'object' ) Object.assign( base[ k ], saved[ k ] );
+				else if ( saved[ k ] !== undefined ) base[ k ] = saved[ k ];
+
+			}
+
+		}
+
+	} catch { /* ignore corrupt storage */ }
+
+	const params = new URLSearchParams( location.search );
+	if ( params.get( 'mode' ) ) base.render.mode = params.get( 'mode' );
+	normalizeBulbs( base );
+	return base;
+
+}
+
+function normalizeBulbs( s ) {
+
+	const list = s.bulbs.list;
+	for ( let i = 0; i < MAX_BULBS; i ++ ) {
+
+		list[ i ] = Object.assign( { kelvin: s.bulbs.kelvin, lumens: s.bulbs.lumens, on: true }, list[ i ] );
+
+	}
+
+	list.length = MAX_BULBS;
+
+}
+
+const state = loadState();
+
+// ---- updates ----
+
+let ptSceneDirty = true;
+let ptMaterialsDirty = false;
+let ptLightsDirty = false;
+let saveTimer = 0;
+
+function applyState() {
+
+	scene.environment = null;
+	renderer.toneMappingExposure = state.render.exposure;
+	room.update( state.room );
+	room.pane.visible = state.render.mode === 'Preview';
+	const changes = lamp.update( state, state.render.mode );
+	// Preview-only stand-in for inter-reflection: split-flux estimate of the room's
+	// average indirect irradiance, E = Φ·ρ / (A·(1−ρ)).
+	const flux = state.bulbs.list.slice( 0, state.bulbs.count ).reduce( ( a, b ) => a + ( b.on ? b.lumens : 0 ), 0 );
+	const { width: W, depth: D, height: H } = ROOM;
+	const area = 2 * ( W * D + W * H + D * H ), rho = 0.55;
+	ambient.intensity = flux * rho / ( area * ( 1 - rho ) );
+	ambient.color.copy( kelvinToLinearRGB( state.bulbs.kelvin ) );
+	ambient.visible = state.render.mode === 'Preview';
+	pathTracer.bounces = state.render.bounces;
+	pathTracer.renderScale = state.render.renderScale;
+	if ( changes.geometry ) ptSceneDirty = true;
+	ptMaterialsDirty = true;
+	ptLightsDirty = true;
+
+	clearTimeout( saveTimer );
+	saveTimer = setTimeout( () => localStorage.setItem( STORAGE_KEY, JSON.stringify( state ) ), 300 );
+
+}
+
+let lastMode = null;
+function syncPathTracer() {
+
+	const mode = state.render.mode;
+	if ( mode !== lastMode ) {
+
+		// visibility of preview helpers changed: rebuild the path tracing scene
+		ptSceneDirty = true;
+		lastMode = mode;
+
+	}
+
+	if ( mode !== 'Path traced' ) return;
+
+	if ( ptSceneDirty ) {
+
+		pathTracer.setScene( scene, camera );
+		ptSceneDirty = ptMaterialsDirty = ptLightsDirty = false;
+
+	} else {
+
+		if ( ptMaterialsDirty ) pathTracer.updateMaterials();
+		if ( ptLightsDirty ) pathTracer.updateLights();
+		ptMaterialsDirty = ptLightsDirty = false;
+
+	}
+
+}
+
+const ui = buildGui( state, {
+	onChange: () => applyState(),
+	onStructureChange: () => {
+
+		ptSceneDirty = true;
+		applyState();
+
+	},
+	onModeChange: () => {
+
+		applyState();
+		ptSceneDirty = true;
+		updateHud();
+
+	},
+	onReset: () => {
+
+		localStorage.removeItem( STORAGE_KEY );
+		location.reload();
+
+	},
+	onSnapshot: () => {
+
+		const a = document.createElement( 'a' );
+		a.download = `lucitela-${ Date.now() }.png`;
+		a.href = renderer.domElement.toDataURL( 'image/png' );
+		a.click();
+
+	},
+	onExport: () => {
+
+		const blob = new Blob( [ JSON.stringify( state, null, 2 ) ], { type: 'application/json' } );
+		const a = document.createElement( 'a' );
+		a.download = 'lucitela-design.json';
+		a.href = URL.createObjectURL( blob );
+		a.click();
+
+	},
+	onImport: async file => {
+
+		const data = JSON.parse( await file.text() );
+		localStorage.setItem( STORAGE_KEY, JSON.stringify( data ) );
+		location.reload();
+
+	},
+} );
+
+controls.addEventListener( 'change', () => {
+
+	if ( state.render.mode === 'Path traced' ) pathTracer.updateCamera();
+
+} );
+
+window.addEventListener( 'resize', () => {
+
+	camera.aspect = window.innerWidth / window.innerHeight;
+	camera.updateProjectionMatrix();
+	renderer.setSize( window.innerWidth, window.innerHeight );
+	if ( state.render.mode === 'Path traced' ) pathTracer.updateCamera();
+
+} );
+
+// ---- HUD ----
+
+const hud = document.getElementById( 'hud-status' );
+function updateHud() {
+
+	if ( state.render.mode === 'Preview' ) {
+
+		hud.textContent = 'Realtime preview · approximate light transport';
+
+	} else {
+
+		const samples = Math.floor( pathTracer.samples );
+		const done = samples >= state.render.maxSamples;
+		hud.textContent = pathTracer.isCompiling
+			? 'Path tracer · compiling shaders…'
+			: `Path traced · ${ samples } samples${ done ? ' · converged' : '' }`;
+
+	}
+
+}
+
+// ---- loop ----
+
+applyState();
+
+function frame() {
+
+	controls.update();
+	syncPathTracer();
+	if ( state.render.mode === 'Path traced' ) {
+
+		pathTracer.pausePathTracing = pathTracer.samples >= state.render.maxSamples;
+		pathTracer.renderSample();
+
+	} else {
+
+		renderer.render( scene, camera );
+
+	}
+
+	updateHud();
+	requestAnimationFrame( frame );
+
+}
+
+frame();
+
+// Exposed for automated checks and console tinkering.
+window.lucitela = { state, ui, pathTracer, renderer, applyState, ROOM };
