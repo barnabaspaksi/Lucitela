@@ -5,9 +5,9 @@ import {
 import { buildShadeGeometry, shadeRadius, getWeaveNormalMap, drawPerforation, makePerforationTexture } from './shade.js';
 import { lightColor } from './kelvin.js';
 import { PhysicalSpotLight } from 'three-gpu-pathtracer';
-import { buildRibsGeometry, buildWeaveGeometry, drawStructureShadowMask } from './structure.js';
+import { buildRibsGeometry, buildWeaveGeometry, drawStructureShadowMask, shadeSurface, spiderPath, buildTubesGeometry } from './structure.js';
 import { CanvasTexture, NoColorSpace, BufferGeometry, BufferAttribute, ShaderMaterial, GreaterDepth, SpotLight } from 'three';
-import { phLayout, tierProfile, shieldProfile, revolveShell, phCoverage, tierCount, MAX_TIERS } from './ph.js';
+import { phLayout, tierProfile, shieldProfile, revolveShell, phCoverage, tierCount, tierSurface, facetFactor, MAX_TIERS } from './ph.js';
 import { ROOM } from './room.js';
 
 export const MAX_BULBS = 6;
@@ -70,8 +70,10 @@ export function createLamp() {
 	const hub = new Mesh( new SphereGeometry( 0.018, 24, 12 ), metal );
 	group.add( base, pole, hub );
 
-	const rods = new Group();
-	group.add( rods );
+	// Spider: three rods from the hub to the top rim, bent to follow the inside of the shade.
+	const spider = new Mesh( new BufferGeometry(), metal );
+	spider.castShadow = true;
+	group.add( spider );
 	const rodGeo = new CylinderGeometry( 0.0035, 0.0035, 1, 8 );
 
 	// Pendant hardware: ceiling canopy, suspension cord or rod, and a stem from the PH top cap
@@ -245,7 +247,7 @@ export function createLamp() {
 
 	}
 
-	let lastGeomKey = '', lastPerfKey = '', lastRibsKey = '', lastWeaveKey = '', lastMaskKey = '', lastPHKey = '', lastPlaceKey = '';
+	let lastGeomKey = '', lastPerfKey = '', lastRibsKey = '', lastWeaveKey = '', lastMaskKey = '', lastPHKey = '', lastPlaceKey = '', lastSpiderKey = '';
 
 	function setVisible( obj, v, changes ) {
 
@@ -337,45 +339,48 @@ export function createLamp() {
 		const skin = s.skin !== false;
 		setVisible( shade, skin && ! isPH, changes );
 
-		// Ribs and weave
+		// Ribs and weave, on the shade or on every PH tier (whose top faces act as the skin).
 		const rb = state.ribs, wv = state.weave;
-		const ribsKey = rb.enabled ? JSON.stringify( [ s, rb.count, rb.width, rb.depth, rb.twist, rb.rings, rb.ringWidth, rb.rims, rb.placement ] ) : 'off';
+		const phThick = ph.thickness / 1000;
+		const surfaces = () => isPH ? layout.tiers.map( t => tierSurface( t, phThick ) ) : [ shadeSurface( s ) ];
+		const structSkin = isPH || skin;
+		const bodyKey = isPH ? JSON.stringify( [ layout.tiers, phThick ] ) : JSON.stringify( s );
+		const ribsKey = rb.enabled ? JSON.stringify( [ bodyKey, rb.count, rb.width, rb.depth, rb.twist, rb.rings, rb.ringWidth, rb.rims, rb.placement ] ) : 'off';
 		if ( ribsKey !== lastRibsKey ) {
 
 			ribsMesh.geometry.dispose();
-			ribsMesh.geometry = rb.enabled ? buildRibsGeometry( s, rb, skin ) : new BufferGeometry();
+			ribsMesh.geometry = rb.enabled ? buildRibsGeometry( surfaces(), rb, structSkin ) : new BufferGeometry();
 			ribsGhost.geometry = ribsMesh.geometry;
 			lastRibsKey = ribsKey;
 			changes.geometry = true;
 
 		}
 
-		const weaveKey = wv.enabled ? JSON.stringify( [ s, wv.strands, wv.angle, wv.width, wv.thickness, wv.crossing, wv.rims ] ) : 'off';
+		const weaveKey = wv.enabled ? JSON.stringify( [ bodyKey, wv.strands, wv.angle, wv.width, wv.thickness, wv.crossing, wv.rims ] ) : 'off';
 		if ( weaveKey !== lastWeaveKey ) {
 
 			weaveMesh.geometry.dispose();
-			weaveMesh.geometry = wv.enabled ? buildWeaveGeometry( s, wv, skin ) : new BufferGeometry();
+			weaveMesh.geometry = wv.enabled ? buildWeaveGeometry( surfaces(), wv, structSkin ) : new BufferGeometry();
 			lastWeaveKey = weaveKey;
 			changes.geometry = true;
 
 		}
 
-		setVisible( ribsMesh, rb.enabled && ! isPH, changes );
-		setVisible( weaveMesh, wv.enabled && ! isPH, changes );
+		setVisible( ribsMesh, rb.enabled, changes );
+		setVisible( weaveMesh, wv.enabled, changes );
 		ribsMesh.position.y = weaveMesh.position.y = ribsGhost.position.y = bodyY;
 
 		// PH tiers
 		setVisible( phGroup, isPH, changes );
-		const phThick = ph.thickness / 1000;
 		if ( isPH ) {
 
 			const n = tierCount( ph );
-			const phKey = JSON.stringify( [ ph.tiers, ph.diameter, ph.taper, ph.depth, ph.curvature, ph.spacing, ph.opening, ph.thickness, ph.shield, ph.cone, bs.height, bs.size, pendant ] );
+			const phKey = JSON.stringify( [ layout, phThick ] );
 			if ( phKey !== lastPHKey ) {
 
 				layout.tiers.forEach( ( t, i ) => {
 
-					tierMeshes[ i ].setGeometry( revolveShell( tierProfile( t ), phThick ) );
+					tierMeshes[ i ].setGeometry( revolveShell( tierProfile( t ), phThick, 128, t.sides ) );
 
 				} );
 				shieldMesh.setGeometry( layout.shield ? revolveShell( shieldProfile( layout.shield ), phThick, 96 ) : new BufferGeometry() );
@@ -390,20 +395,27 @@ export function createLamp() {
 				for ( let a = 0; a < 3; a ++ ) {
 
 					const phi = a * Math.PI * 2 / 3 + Math.PI / 6;
-					const at = ( r, y ) => new Vector3( Math.cos( phi ) * r, y, Math.sin( phi ) * r );
+					// Tier radii are scaled by the tier's facet outline at this angle.
+					const at = ( r, y, tier ) => {
+
+						const rr = r * ( tier ? facetFactor( tier.sides, phi ) : 1 );
+						return new Vector3( Math.cos( phi ) * rr, y, Math.sin( phi ) * rr );
+
+					};
+
 					for ( let i = 1; i < n; i ++ ) {
 
 						const up = layout.tiers[ i - 1 ], lo = layout.tiers[ i ];
 						const r = Math.max( lo.rIn + 0.004, up.rIn + 0.004 );
 						const yUp = up.yTop - up.depth * Math.pow( Math.min( 1, ( r - up.rIn ) / ( up.rRim - up.rIn ) ), up.curvature ) - phThick;
-						placeStrut( k ++, at( r, yUp ), at( lo.rIn + 0.004, lo.yTop - phThick ) );
+						placeStrut( k ++, at( r, yUp, up ), at( lo.rIn + 0.004, lo.yTop - phThick, lo ) );
 
 					}
 
 					if ( layout.shield ) {
 
 						const lo = layout.tiers[ n - 1 ];
-						placeStrut( k ++, at( layout.shield.rRim - 0.004, layout.shield.yRim ), at( lo.rIn + 0.004, lo.yTop - phThick ) );
+						placeStrut( k ++, at( layout.shield.rRim - 0.004, layout.shield.yRim ), at( lo.rIn + 0.004, lo.yTop - phThick, lo ) );
 
 					}
 
@@ -596,16 +608,22 @@ export function createLamp() {
 		}
 
 		// Spider: three rods from the hub to the top rim.
-		while ( rods.children.length < 3 ) rods.add( new Mesh( rodGeo, metal ) );
-		setVisible( rods, ! isPH, changes );
-		const topR = shadeRadius( { ...s, pleatDepth: 0 }, 1, 0 ) - thick - 0.004;
-		rods.children.forEach( ( rod, k ) => {
+		setVisible( spider, ! isPH, changes );
+		spider.position.y = bodyY;
+		const spiderKey = isPH ? 'off' : JSON.stringify( [ s, hubY - bodyY ] );
+		if ( spiderKey !== lastSpiderKey ) {
 
-			const a = k * Math.PI * 2 / 3 + Math.PI / 4 + Math.PI / 3;
-			placeRod( rod, new Vector3( 0, hubY, 0 ), new Vector3( Math.cos( a ) * topR, bodyY + s.height - 0.006, Math.sin( a ) * topR ) );
-			rod.castShadow = true;
+			spider.geometry.dispose();
+			spider.geometry = isPH ? new BufferGeometry() : buildTubesGeometry( [ 0, 1, 2 ].map( k => {
 
-		} );
+				const a = k * Math.PI * 2 / 3 + Math.PI / 4 + Math.PI / 3;
+				return { points: spiderPath( s, hubY - bodyY, a, 0.0035 ), side: new Vector3( - Math.sin( a ), 0, Math.cos( a ) ) };
+
+			} ), 0.0035 );
+			lastSpiderKey = spiderKey;
+			changes.geometry = true;
+
+		}
 
 		// Moving meshes invalidates the path tracer's BVH, not just its materials.
 		const placeKey = JSON.stringify( [ bodyY, mt, bs.count, bs.ringRadius, bs.height, bs.stagger, bs.size ] );

@@ -1,5 +1,5 @@
 import { BufferGeometry, Float32BufferAttribute, Vector3 } from 'three';
-import { shadeRadius, shadeMeanRadius } from './shade.js';
+import { shadeRadius, shadeMeanRadius, profileNormal } from './shade.js';
 
 // Radius of the actual shade surface, including flat facets between polygon corners.
 export function surfaceRadius( p, t, theta ) {
@@ -17,27 +17,100 @@ export function surfaceRadius( p, t, theta ) {
 
 }
 
-const _a = new Vector3(), _b = new Vector3(), _pt = new Vector3(), _pq = new Vector3(), _n = new Vector3();
+// A surface the structures are swept over: point( t, θ ) on its outer face, with t from the
+// bottom (or a tier's rim) at 0 to the top at 1, plus the wall thickness, the meridian
+// length, the mean radius and how finely to sample a ring.
+export function shadeSurface( shade ) {
 
-// Point on the skin, offset along the true surface normal so a structure keeps its
-// clearance from the skin wherever the profile turns towards horizontal.
-function surfacePoint( p, t, theta, offset, target = new Vector3() ) {
+	const pleated = shade.pleats > 0 && shade.pleatDepth > 0;
+	return {
+		thickness: shade.thickness / 1000,
+		length: shade.height,
+		meanRadius: shadeMeanRadius( shade ),
+		ringSegments: shade.sides >= 3 ? shade.sides * 24 : Math.max( 160, shade.pleats * 8 ),
+		point( t, theta, target = new Vector3() ) {
 
-	const r = surfaceRadius( p, t, theta );
-	target.set( Math.cos( theta ) * r, t * p.height, Math.sin( theta ) * r );
-	if ( offset ) target.addScaledVector( surfaceNormal( p, t, theta, _n ), offset );
-	return target;
+			const r = surfaceRadius( shade, t, theta );
+			return target.set( Math.cos( theta ) * r, t * shade.height, Math.sin( theta ) * r );
+
+		},
+		// Pleats make the cross-section concave in places (see clearSection); structures are
+		// placed from the unpleated surface and then pushed clear of the pleats.
+		section: pleated ? { height: shade.height, radius: ( t, theta ) => surfaceRadius( shade, t, theta ) } : null,
+		smooth: pleated ? shadeSurface( { ...shade, pleatDepth: 0 } ) : null,
+	};
 
 }
 
-function surfaceNormal( p, t, theta, target = new Vector3() ) {
+const _a = new Vector3(), _b = new Vector3(), _pt = new Vector3(), _pq = new Vector3(), _n = new Vector3();
+const _c = new Vector3(), _d = new Vector3();
+
+// Point on the skin, offset along the true surface normal so a structure keeps its
+// clearance from the skin wherever the profile turns towards horizontal. A structure
+// `reach` wide either side of its centre line also clears whatever the skin does under
+// its footprint (pleat grooves, facet corners, a waisted profile).
+function surfacePoint( surf, t, theta, offset, target = new Vector3(), reach = 0 ) {
+
+	surf.point( t, theta, target );
+	if ( ! offset ) return target;
+	surfaceNormal( surf, t, theta, _n );
+	const side = Math.sign( offset );
+	const extra = reach > 0 ? footprintRise( surf, t, theta, target, _n, reach, side ) : 0;
+	return target.addScaledVector( _n, offset + side * extra );
+
+}
+
+// Furthest the skin within `reach` of a point rises above its tangent plane on `side`
+// (+1 outside, −1 inside); a flat structure resting on that side must clear it.
+function footprintRise( surf, t, theta, base, n, reach, side ) {
+
+	const dTheta = reach / Math.max( Math.hypot( base.x, base.z ), 1e-3 ), dt = reach / surf.length;
+	let worst = 0;
+	for ( const f of [ 0.25, 0.5, 0.75, 1 ] ) {
+
+		for ( const [ a, b ] of [ [ dt, 0 ], [ - dt, 0 ], [ 0, dTheta ], [ 0, - dTheta ] ] ) {
+
+			surf.point( Math.min( Math.max( t + a * f, 0 ), 1 ), theta + b * f, _c );
+			worst = Math.max( worst, _d.subVectors( _c, base ).dot( n ) * side );
+
+		}
+
+	}
+
+	return worst;
+
+}
+
+// Where a structure's centre line goes: `offset` from the skin along its normal, `reach`
+// wide either side. Pleated skins start from the unpleated surface (offsetting along a
+// pleat's normal folds over in its grooves) and are then pushed clear of every pleat.
+function structurePoint( surf, t, theta, offset, reach ) {
+
+	if ( ! surf.section ) return surfacePoint( surf, t, theta, offset, new Vector3(), reach );
+	const p = surfacePoint( surf.smooth, t, theta, offset, new Vector3(), reach );
+	// clearSection works in the horizontal plane; where the profile slopes, a horizontal
+	// gap g is only g·nr away from the skin, nr being the normal's horizontal part.
+	const n = surfaceNormal( surf.smooth, t, theta );
+	clearSection( surf.section, p, offset / Math.max( Math.hypot( n.x, n.z ), 0.25 ), reach );
+	return p;
+
+}
+
+// Normal used to orient a structure's cross-section (smooth across pleats).
+function structureNormal( surf, t, theta ) {
+
+	return surfaceNormal( surf.smooth ?? surf, t, theta );
+
+}
+
+function surfaceNormal( surf, t, theta, target = new Vector3() ) {
 
 	const e = 1e-4;
-	surfacePoint( p, Math.min( t + e, 1 ), theta, 0, _a );
-	surfacePoint( p, Math.max( t - e, 0 ), theta, 0, _b );
+	surf.point( Math.min( t + e, 1 ), theta, _a );
+	surf.point( Math.max( t - e, 0 ), theta, _b );
 	_pt.subVectors( _a, _b );
-	surfacePoint( p, t, theta + e, 0, _a );
-	surfacePoint( p, t, theta - e, 0, _b );
+	surf.point( t, theta + e, _a );
+	surf.point( t, theta - e, _b );
 	_pq.subVectors( _a, _b );
 	return target.crossVectors( _pt, _pq ).normalize();
 
@@ -151,14 +224,14 @@ class TubeBuilder {
 
 }
 
-function ringSamples( p, t, offset ) {
+function ringSamples( surf, t, offset, reach ) {
 
-	const n = p.sides >= 3 ? p.sides * 24 : Math.max( 160, p.pleats * 8 );
+	const n = surf.ringSegments;
 	const out = [];
 	for ( let i = 0; i < n; i ++ ) {
 
 		const theta = ( i / n ) * Math.PI * 2;
-		out.push( { point: surfacePoint( p, t, theta, offset ), normal: surfaceNormal( p, t, theta ) } );
+		out.push( { point: structurePoint( surf, t, theta, offset, reach ), normal: structureNormal( surf, t, theta ) } );
 
 	}
 
@@ -166,19 +239,42 @@ function ringSamples( p, t, offset ) {
 
 }
 
-// Radial offset of a structure relative to the outer skin surface.
-function structureOffset( shade, placement, depth, skin ) {
+// Keeps a structure point at least |offset| from the skin's horizontal cross-section, on
+// the side `offset` points to. The structure is treated as a flat band `reach` wide either
+// side of its ray: a skin point at angle Δ and radius R lies R·sinΔ = e off the ray and
+// R·cosΔ along it, so it bounds the band at R·cosΔ ± √(d² − e'²), e' = max(0, |e| − reach).
+function clearSection( section, p, offset, reach = 0 ) {
 
-	const gap = 0.0005;
-	if ( ! skin ) return 0;
-	if ( placement === 'inside' ) return - shade.thickness / 1000 - depth / 2 - gap;
-	return depth / 2 + gap;
+	const d = Math.abs( offset );
+	const t = Math.min( Math.max( p.y / section.height, 0 ), 1 );
+	const theta = Math.atan2( p.z, p.x );
+	let rho = Math.hypot( p.x, p.z );
+	const R0 = Math.max( section.radius( t, theta ) * 0.5, 1e-3 );
+	const window = Math.min( Math.PI / 2, Math.asin( Math.min( 1, ( d + reach ) / R0 ) ) );
+	const steps = 64;
+	for ( let k = - steps; k <= steps; k ++ ) {
+
+		const delta = window * k / steps;
+		const R = section.radius( t, theta + delta );
+		const e = Math.max( 0, Math.abs( R * Math.sin( delta ) ) - reach );
+		if ( e >= d ) continue;
+		const h = Math.sqrt( d * d - e * e ), c = R * Math.cos( delta );
+		rho = offset < 0 ? Math.min( rho, c - h ) : Math.max( rho, c + h );
+
+	}
+
+	rho = Math.max( rho, 0 );
+	p.set( Math.cos( theta ) * rho, p.y, Math.sin( theta ) * rho );
 
 }
 
-export function ribsOffset( shade, ribs, skin ) {
+// Offset of a structure's centre from the outer skin surface, along its normal.
+function structureOffset( surf, placement, depth, skin ) {
 
-	return structureOffset( shade, ribs.placement, ribs.depth / 1000, skin );
+	const gap = 0.0005;
+	if ( ! skin ) return 0;
+	if ( placement === 'inside' ) return - surf.thickness - depth / 2 - gap;
+	return depth / 2 + gap;
 
 }
 
@@ -191,39 +287,86 @@ export function ringPositions( ribs ) {
 
 }
 
-// Meridional ribs following the profile (optionally twisted into spirals) plus rings.
-export function buildRibsGeometry( shade, ribs, skin ) {
+// Meridional ribs following the profile (optionally twisted into spirals) plus rings, on
+// every surface (the shade, or each PH tier).
+export function buildRibsGeometry( surfaces, ribs, skin ) {
 
 	const builder = new TubeBuilder( 8 );
 	const hw = ribs.width / 2000, hd = ribs.depth / 2000;
-	const offset = ribsOffset( shade, ribs, skin );
 	const steps = 96;
 	const twist = ribs.twist * Math.PI / 180;
-	for ( let k = 0; k < ribs.count; k ++ ) {
+	const rhw = ribs.ringWidth / 2000;
+	for ( const surf of surfaces ) {
 
-		const theta0 = ( k / ribs.count ) * Math.PI * 2;
-		const samples = [];
-		for ( let i = 0; i <= steps; i ++ ) {
+		const offset = structureOffset( surf, ribs.placement, ribs.depth / 1000, skin );
+		for ( let k = 0; k < ribs.count; k ++ ) {
 
-			const t = i / steps, theta = theta0 + twist * t;
-			samples.push( { point: surfacePoint( shade, t, theta, offset ), normal: surfaceNormal( shade, t, theta ) } );
+			const theta0 = ( k / ribs.count ) * Math.PI * 2;
+			const samples = [];
+			for ( let i = 0; i <= steps; i ++ ) {
+
+				const t = i / steps, theta = theta0 + twist * t;
+				samples.push( { point: structurePoint( surf, t, theta, offset, hw ), normal: structureNormal( surf, t, theta ) } );
+
+			}
+
+			builder.add( samples, hw, hd );
 
 		}
 
-		builder.add( samples, hw, hd );
+		for ( const t of ringPositions( ribs ) ) builder.add( ringSamples( surf, t, offset, rhw ), rhw, Math.min( hd, rhw ), true );
 
 	}
 
-	const rhw = ribs.ringWidth / 2000;
-	for ( const t of ringPositions( ribs ) ) builder.add( ringSamples( shade, t, offset ), rhw, Math.min( hd, rhw ), true );
 	return builder.build();
 
 }
 
-// Helix pitch (radians of θ per unit t) for a strand angle measured from vertical.
-function weavePitch( shade, weave ) {
+// Centre line of a spider rod from the hub (on the axis at shade-local height hubY) to the
+// top rim at angle θ. Where a straight rod would cut through a narrower part of the shade
+// (a waist from negative bulge, pleat grooves, facets) it bends to follow the inner wall.
+export function spiderPath( shade, hubY, theta, rodRadius, steps = 48 ) {
 
-	return shade.height * Math.tan( weave.angle * Math.PI / 180 ) / shadeMeanRadius( shade );
+	const H = shade.height, thick = shade.thickness / 1000;
+	const clearance = thick + rodRadius + 0.002;
+	const limit = y => {
+
+		const t = y / H;
+		if ( t < 0 || t > 1 ) return Infinity;
+		const nr = Math.max( profileNormal( shade, t, theta )[ 0 ], 0.25 );
+		return surfaceRadius( shade, t, theta ) - clearance / nr;
+
+	};
+
+	const topY = H - 0.006;
+	const end = Math.max( 0, limit( topY ) );
+	const out = [];
+	for ( let i = 0; i <= steps; i ++ ) {
+
+		const u = i / steps, y = hubY + ( topY - hubY ) * u;
+		const r = Math.max( 0, Math.min( end * u, limit( y ) ) );
+		out.push( new Vector3( Math.cos( theta ) * r, y, Math.sin( theta ) * r ) );
+
+	}
+
+	return out;
+
+}
+
+// Round tubes along centre lines (spider rods). `side` is any direction perpendicular to
+// each path, used to orient the tube's cross-section.
+export function buildTubesGeometry( paths, radius ) {
+
+	const builder = new TubeBuilder( 10 );
+	for ( const { points, side } of paths ) builder.add( points.map( point => ( { point, normal: side } ) ), radius, radius );
+	return builder.build();
+
+}
+
+// Helix pitch (radians of θ per unit t) for a strand angle measured from the meridian.
+function weavePitch( surf, weave ) {
+
+	return surf.length * Math.tan( weave.angle * Math.PI / 180 ) / surf.meanRadius;
 
 }
 
@@ -233,11 +376,20 @@ export function weaveStrandCount( weave ) {
 
 }
 
-// Share of the surface left open between strands, at the shade's mean radius.
-export function weaveOpenness( shade, weave ) {
+// Strands per direction on a surface: `weave.strands` is set for the first (largest)
+// surface; smaller PH tiers get proportionally fewer so the strand spacing stays even.
+function strandsOn( surf, first, weave ) {
 
 	const N = weaveStrandCount( weave );
-	const spacing = ( 2 * Math.PI * shadeMeanRadius( shade ) / N ) * Math.cos( weave.angle * Math.PI / 180 );
+	return surf === first ? N : Math.max( 2, Math.round( N * surf.meanRadius / first.meanRadius / 2 ) * 2 );
+
+}
+
+// Share of the surface left open between strands, at the surface's mean radius.
+export function weaveOpenness( surf, weave ) {
+
+	const N = weaveStrandCount( weave );
+	const spacing = ( 2 * Math.PI * surf.meanRadius / N ) * Math.cos( weave.angle * Math.PI / 180 );
 	const cover = Math.min( 1, weave.width / 1000 / spacing );
 	return ( 1 - cover ) * ( 1 - cover );
 
@@ -248,14 +400,20 @@ export function weaveOpenness( shade, weave ) {
 // β = Nθ/2π + NPt/2π (constant along "−" strands), strand i of "+" crosses strand j
 // of "−" at (α, β) = (i, j). Offsetting "+" by A·cos(π(β + i)) and "−" by −A·cos(π(α + j))
 // puts them on opposite sides at every crossing, alternating over/under (N even).
-export function buildWeaveGeometry( shade, weave, skin ) {
+export function buildWeaveGeometry( surfaces, weave, skin ) {
 
 	const builder = new TubeBuilder( 8 );
-	const N = weaveStrandCount( weave );
-	const P = weavePitch( shade, weave );
 	const hw = weave.width / 2000, hd = weave.thickness / 2000;
 	const A = weave.crossing / 2000;
-	const base = structureOffset( shade, 'outside', weave.thickness / 1000 + weave.crossing / 1000, skin );
+	for ( const surf of surfaces ) weaveSurface( builder, surf, strandsOn( surf, surfaces[ 0 ], weave ), weave, skin, hw, hd, A );
+	return builder.build();
+
+}
+
+function weaveSurface( builder, surf, N, weave, skin, hw, hd, A ) {
+
+	const P = weavePitch( surf, weave );
+	const base = structureOffset( surf, 'outside', weave.thickness / 1000 + weave.crossing / 1000, skin );
 	const crossingsPerStrand = N * P / Math.PI;
 	const steps = Math.min( 900, Math.max( 64, Math.ceil( crossingsPerStrand * 14 ) ) );
 
@@ -272,7 +430,7 @@ export function buildWeaveGeometry( shade, weave, skin ) {
 				// "+" strands track β, "−" strands track α.
 				const coord = ( N * theta + dir * N * P * t ) / ( 2 * Math.PI );
 				const h = dir * A * Math.cos( Math.PI * ( coord + i ) );
-				samples.push( { point: surfacePoint( shade, t, theta, base + h ), normal: surfaceNormal( shade, t, theta ) } );
+				samples.push( { point: structurePoint( surf, t, theta, base + h, hw ), normal: structureNormal( surf, t, theta ) } );
 
 			}
 
@@ -285,11 +443,9 @@ export function buildWeaveGeometry( shade, weave, skin ) {
 	if ( weave.rims ) {
 
 		const rimDepth = weave.thickness / 1000 + weave.crossing / 1000;
-		for ( const t of [ 0, 1 ] ) builder.add( ringSamples( shade, t, base ), hw * 0.9, rimDepth / 2 + 0.0005, true );
+		for ( const t of [ 0, 1 ] ) builder.add( ringSamples( surf, t, base, hw * 0.9 ), hw * 0.9, rimDepth / 2 + 0.0005, true );
 
 	}
-
-	return builder.build();
 
 }
 
