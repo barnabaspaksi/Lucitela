@@ -1,25 +1,22 @@
 import { BufferGeometry, Float32BufferAttribute, Vector3 } from 'three';
-import { shadeRadius, shadeMeanRadius, profileNormal } from './shade.js';
+import { shadeSurfaceRadius as surfaceRadius, shadeMeanRadius, profileNormal } from './shade.js';
 
-// Radius of the actual shade surface, including flat facets between polygon corners.
-export function surfaceRadius( p, t, theta ) {
-
-	let r = shadeRadius( p, t, theta );
-	if ( p.sides >= 3 ) {
-
-		const seg = Math.PI * 2 / p.sides;
-		const local = ( ( theta % seg ) + seg ) % seg;
-		r *= Math.cos( Math.PI / p.sides ) / Math.cos( local - Math.PI / p.sides );
-
-	}
-
-	return r;
-
-}
+export { surfaceRadius };
 
 // A surface the structures are swept over: point( t, θ ) on its outer face, with t from the
 // bottom (or a tier's rim) at 0 to the top at 1, plus the wall thickness, the meridian
 // length, the mean radius and how finely to sample a ring.
+function pleatSection( shade ) {
+
+	const smooth = { ...shade, pleatDepth: 0 };
+	return {
+		height: shade.height,
+		radius: ( t, theta ) => surfaceRadius( shade, t, theta ),
+		smoothRadius: ( t, theta ) => surfaceRadius( smooth, t, theta ),
+	};
+
+}
+
 export function shadeSurface( shade ) {
 
 	const pleated = shade.pleats > 0 && shade.pleatDepth > 0;
@@ -36,7 +33,7 @@ export function shadeSurface( shade ) {
 		},
 		// Pleats make the cross-section concave in places (see clearSection); structures are
 		// placed from the unpleated surface and then pushed clear of the pleats.
-		section: pleated ? { height: shade.height, radius: ( t, theta ) => surfaceRadius( shade, t, theta ) } : null,
+		section: pleated ? pleatSection( shade ) : null,
 		smooth: pleated ? shadeSurface( { ...shade, pleatDepth: 0 } ) : null,
 	};
 
@@ -68,7 +65,10 @@ function footprintRise( surf, t, theta, base, n, reach, side ) {
 	let worst = 0;
 	for ( const f of [ 0.25, 0.5, 0.75, 1 ] ) {
 
-		for ( const [ a, b ] of [ [ dt, 0 ], [ - dt, 0 ], [ 0, dTheta ], [ 0, - dTheta ] ] ) {
+		for ( const [ a, b ] of [
+			[ dt, 0 ], [ - dt, 0 ], [ 0, dTheta ], [ 0, - dTheta ],
+			[ dt, dTheta ], [ dt, - dTheta ], [ - dt, dTheta ], [ - dt, - dTheta ],
+		] ) {
 
 			surf.point( Math.min( Math.max( t + a * f, 0 ), 1 ), theta + b * f, _c );
 			worst = Math.max( worst, _d.subVectors( _c, base ).dot( n ) * side );
@@ -86,12 +86,72 @@ function footprintRise( surf, t, theta, base, n, reach, side ) {
 // pleat's normal folds over in its grooves) and are then pushed clear of every pleat.
 function structurePoint( surf, t, theta, offset, reach ) {
 
-	if ( ! surf.section ) return surfacePoint( surf, t, theta, offset, new Vector3(), reach );
-	const p = surfacePoint( surf.smooth, t, theta, offset, new Vector3(), reach );
-	// clearSection works in the horizontal plane; where the profile slopes, a horizontal
-	// gap g is only g·nr away from the skin, nr being the normal's horizontal part.
-	const n = surfaceNormal( surf.smooth, t, theta );
-	clearSection( surf.section, p, offset / Math.max( Math.hypot( n.x, n.z ), 0.25 ), reach );
+	if ( ! offset ) return surfacePoint( surf, t, theta, 0 );
+	let p;
+	if ( ! surf.section ) p = surfacePoint( surf, t, theta, offset, new Vector3(), reach );
+	else {
+
+		p = surfacePoint( surf.smooth, t, theta, offset, new Vector3(), reach );
+		// clearSection works in the horizontal plane; where the profile slopes, a horizontal
+		// gap g is only g·nr away from the skin, nr being the normal's horizontal part.
+		const n = surfaceNormal( surf.smooth, t, theta );
+		clearSection( surf.section, p, offset / Math.max( Math.hypot( n.x, n.z ), 0.25 ), reach, n );
+
+	}
+
+	return snapClearance( surf, p, offset, t, theta );
+
+}
+
+// Signed distance from p to the skin's meridian at p's own angle (positive = outside).
+function meridianDistance( surf, p ) {
+
+	const theta = Math.atan2( p.z, p.x ), r = Math.hypot( p.x, p.z );
+	const samples = 96;
+	let best = Infinity, sign = 1;
+	surf.point( 0, theta, _a );
+	for ( let i = 1; i <= samples; i ++ ) {
+
+		surf.point( i / samples, theta, _b );
+		const r0 = Math.hypot( _a.x, _a.z ), y0 = _a.y;
+		const r1 = Math.hypot( _b.x, _b.z ), y1 = _b.y;
+		const dr = r1 - r0, dy = y1 - y0, l2 = dr * dr + dy * dy || 1e-12;
+		const u = Math.min( 1, Math.max( 0, ( ( r - r0 ) * dr + ( p.y - y0 ) * dy ) / l2 ) );
+		const cr = r0 + u * dr, cy = y0 + u * dy;
+		const d = Math.hypot( r - cr, p.y - cy );
+		if ( d < best ) {
+
+			best = d;
+			sign = ( r - cr ) * dy - ( p.y - cy ) * dr >= 0 ? 1 : - 1;
+
+		}
+
+		_a.copy( _b );
+
+	}
+
+	return sign * best;
+
+}
+
+// Push a centre-line point along the skin normal until it sits a full |offset| away.
+// Horizontal clearances and finite samples can otherwise leave it a fraction of a
+// millimetre short, which is enough for the tube wall to poke through.
+function snapClearance( surf, p, offset, t, theta ) {
+
+	const n = structureNormal( surf, t, theta );
+	for ( let i = 0; i < 6; i ++ ) {
+
+		const sd = meridianDistance( surf, p );
+		// Extra 0.4 mm so tube vertices that sit beside the centre line still clear a
+		// neighbouring pleat ridge or facet corner.
+		const need = Math.abs( offset ) + 0.0004;
+		const short = offset > 0 ? need - sd : sd + need;
+		if ( short <= 1e-6 ) break;
+		p.addScaledVector( n, Math.sign( offset ) * short );
+
+	}
+
 	return p;
 
 }
@@ -239,11 +299,12 @@ function ringSamples( surf, t, offset, reach ) {
 
 }
 
-// Keeps a structure point at least |offset| from the skin's horizontal cross-section, on
-// the side `offset` points to. The structure is treated as a flat band `reach` wide either
-// side of its ray: a skin point at angle Δ and radius R lies R·sinΔ = e off the ray and
-// R·cosΔ along it, so it bounds the band at R·cosΔ ± √(d² − e'²), e' = max(0, |e| − reach).
-function clearSection( section, p, offset, reach = 0 ) {
+// Keeps a structure point at least |offset| from the skin's cross-sections, on the side
+// `offset` points to, by moving it along its ray. The structure is a flat band `reach` wide
+// either side, facing `normal` (default: the ray). A skin point that lies e beside the band's
+// centre and a along its normal bounds the band at a ± √(d² − e'²), e' = max(0, e − reach).
+// The band also spans `reach` up and down, where it follows the unpleated surface's radius.
+function clearSection( section, p, offset, reach = 0, normal = null ) {
 
 	const d = Math.abs( offset );
 	const t = Math.min( Math.max( p.y / section.height, 0 ), 1 );
@@ -252,14 +313,40 @@ function clearSection( section, p, offset, reach = 0 ) {
 	const R0 = Math.max( section.radius( t, theta ) * 0.5, 1e-3 );
 	const window = Math.min( Math.PI / 2, Math.asin( Math.min( 1, ( d + reach ) / R0 ) ) );
 	const steps = 64;
-	for ( let k = - steps; k <= steps; k ++ ) {
+	const dt = reach / section.height;
+	const levels = reach > 0 ? [ - 1, - 0.5, 0, 0.5, 1 ] : [ 0 ];
+	const s0 = section.smoothRadius?.( t, theta ) ?? 0;
+	// Horizontal frame: ray u, band normal nb, band direction tb.
+	const ux = Math.cos( theta ), uz = Math.sin( theta );
+	let nx = normal ? normal.x : ux, nz = normal ? normal.z : uz;
+	const nl = Math.hypot( nx, nz );
+	if ( nl < 1e-6 ) {
 
-		const delta = window * k / steps;
-		const R = section.radius( t, theta + delta );
-		const e = Math.max( 0, Math.abs( R * Math.sin( delta ) ) - reach );
-		if ( e >= d ) continue;
-		const h = Math.sqrt( d * d - e * e ), c = R * Math.cos( delta );
-		rho = offset < 0 ? Math.min( rho, c - h ) : Math.max( rho, c + h );
+		nx = ux; nz = uz;
+
+	} else {
+
+		nx /= nl; nz /= nl;
+
+	}
+
+	const un = Math.max( ux * nx + uz * nz, 0.3 );
+	const rho0 = rho;
+	for ( const f of levels ) {
+
+		const tt = Math.min( Math.max( t + f * dt, 0 ), 1 );
+		const shift = f ? section.smoothRadius( tt, theta ) - s0 : 0;
+		for ( let k = - steps; k <= steps; k ++ ) {
+
+			const delta = window * k / steps;
+			const R = section.radius( tt, theta + delta );
+			const qx = Math.cos( theta + delta ) * R - shift * ux, qz = Math.sin( theta + delta ) * R - shift * uz;
+			const e = Math.max( 0, Math.abs( ( qx - rho0 * ux ) * - nz + ( qz - rho0 * uz ) * nx ) - reach );
+			if ( e >= d ) continue;
+			const h = Math.sqrt( d * d - e * e ), a = qx * nx + qz * nz;
+			rho = offset < 0 ? Math.min( rho, ( a - h ) / un ) : Math.max( rho, ( a + h ) / un );
+
+		}
 
 	}
 
@@ -338,6 +425,7 @@ export function spiderPath( shade, hubY, theta, rodRadius, steps = 48 ) {
 
 	};
 
+	const section = shade.pleats > 0 && shade.pleatDepth > 0 ? pleatSection( shade ) : null;
 	const topY = H - 0.006;
 	const end = Math.max( 0, limit( topY ) );
 	const out = [];
@@ -345,7 +433,17 @@ export function spiderPath( shade, hubY, theta, rodRadius, steps = 48 ) {
 
 		const u = i / steps, y = hubY + ( topY - hubY ) * u;
 		const r = Math.max( 0, Math.min( end * u, limit( y ) ) );
-		out.push( new Vector3( Math.cos( theta ) * r, y, Math.sin( theta ) * r ) );
+		const p = new Vector3( Math.cos( theta ) * r, y, Math.sin( theta ) * r );
+		// The rod's own width also meets the neighbouring pleat ridges.
+		if ( section && y >= 0 && y <= H ) {
+
+			const nr = Math.max( profileNormal( shade, y / H, theta )[ 0 ], 0.25 );
+			clearSection( section, p, - clearance / nr );
+
+		}
+
+		if ( y >= 0 && y <= H ) snapClearance( shadeSurface( shade ), p, - clearance, y / H, theta );
+		out.push( p );
 
 	}
 
