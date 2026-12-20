@@ -51,9 +51,43 @@ html, body {
 	--font-size: 11.5px;
 }
 
-.lil-gui.root {
+.lil-gui.lil-root {
 	max-height: calc(100vh - 16px);
 	overflow-y: auto;
+}
+
+.lil-gui.panel-bar {
+	top: 8px;
+	left: 8px;
+	right: auto;
+	width: min(920px, calc(100vw - 332px)) !important;
+	max-height: none;
+	overflow: visible;
+}
+
+.lil-gui.panel-bar > .lil-children {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: stretch;
+}
+
+.lil-gui.panel-bar > .lil-children > .lil-controller {
+	flex: 1 1 180px;
+	border-top: 0;
+	min-width: 160px;
+}
+
+.lil-gui.panel-general {
+	top: 64px;
+	left: 8px;
+	right: auto;
+	max-height: calc(100vh - 80px);
+}
+
+.lil-gui.panel-fine {
+	top: 64px;
+	right: 8px;
+	max-height: calc(100vh - 80px);
 }
 
 .kelvin-swatch {

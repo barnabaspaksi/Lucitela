@@ -1,14 +1,17 @@
+import { defaultOrbs, ORB_FINISHES } from './orbs.js';
+
 export const FORM_PRESETS = {
-	Drum: { height: 0.32, topRadius: 0.2, bottomRadius: 0.2, curve: 1, bulge: 0, pleats: 0, pleatDepth: 0, sides: 0 },
-	Empire: { height: 0.3, topRadius: 0.12, bottomRadius: 0.23, curve: 1, bulge: 0, pleats: 0, pleatDepth: 0, sides: 0 },
-	Bell: { height: 0.3, topRadius: 0.1, bottomRadius: 0.24, curve: 0.35, bulge: 0, pleats: 0, pleatDepth: 0, sides: 0 },
-	Globe: { height: 0.4, topRadius: 0.07, bottomRadius: 0.07, curve: 1, bulge: 0.16, pleats: 0, pleatDepth: 0, sides: 0 },
-	Tulip: { height: 0.34, topRadius: 0.22, bottomRadius: 0.07, curve: 2.2, bulge: 0.03, pleats: 0, pleatDepth: 0, sides: 0 },
-	Pleated: { height: 0.3, topRadius: 0.13, bottomRadius: 0.22, curve: 1, bulge: 0, pleats: 40, pleatDepth: 0.05, sides: 0 },
-	Hexagon: { height: 0.32, topRadius: 0.14, bottomRadius: 0.22, curve: 1, bulge: 0, pleats: 0, pleatDepth: 0, sides: 6 },
-	Saucer: { height: 0.2, topRadius: 0.09, bottomRadius: 0.09, curve: 1, bulge: 0.2, pleats: 0, pleatDepth: 0, sides: 0 },
-	Barrel: { height: 0.36, topRadius: 0.13, bottomRadius: 0.13, curve: 1, bulge: 0.07, pleats: 0, pleatDepth: 0, sides: 0 },
-	Lantern: { height: 0.46, topRadius: 0.08, bottomRadius: 0.09, curve: 1, bulge: 0.15, pleats: 0, pleatDepth: 0, sides: 0 },
+	Drum: { height: 0.32, topRadius: 0.2, bottomRadius: 0.2, curve: 1, bulge: 0, pleats: 0, pleatDepth: 0, sides: 0, lobes: 0, lobeDepth: 0 },
+	Empire: { height: 0.3, topRadius: 0.12, bottomRadius: 0.23, curve: 1, bulge: 0, pleats: 0, pleatDepth: 0, sides: 0, lobes: 0, lobeDepth: 0 },
+	Bell: { height: 0.3, topRadius: 0.1, bottomRadius: 0.24, curve: 0.35, bulge: 0, pleats: 0, pleatDepth: 0, sides: 0, lobes: 0, lobeDepth: 0 },
+	Globe: { height: 0.4, topRadius: 0.07, bottomRadius: 0.07, curve: 1, bulge: 0.16, pleats: 0, pleatDepth: 0, sides: 0, lobes: 0, lobeDepth: 0 },
+	Tulip: { height: 0.34, topRadius: 0.22, bottomRadius: 0.07, curve: 2.2, bulge: 0.03, pleats: 0, pleatDepth: 0, sides: 0, lobes: 0, lobeDepth: 0 },
+	Pleated: { height: 0.3, topRadius: 0.13, bottomRadius: 0.22, curve: 1, bulge: 0, pleats: 40, pleatDepth: 0.05, sides: 0, lobes: 0, lobeDepth: 0 },
+	Hexagon: { height: 0.32, topRadius: 0.14, bottomRadius: 0.22, curve: 1, bulge: 0, pleats: 0, pleatDepth: 0, sides: 6, lobes: 0, lobeDepth: 0 },
+	Saucer: { height: 0.2, topRadius: 0.09, bottomRadius: 0.09, curve: 1, bulge: 0.2, pleats: 0, pleatDepth: 0, sides: 0, lobes: 0, lobeDepth: 0 },
+	Barrel: { height: 0.36, topRadius: 0.13, bottomRadius: 0.13, curve: 1, bulge: 0.07, pleats: 0, pleatDepth: 0, sides: 0, lobes: 0, lobeDepth: 0 },
+	Lantern: { height: 0.46, topRadius: 0.08, bottomRadius: 0.09, curve: 1, bulge: 0.15, pleats: 0, pleatDepth: 0, sides: 0, lobes: 0, lobeDepth: 0 },
+	Pattypan: { height: 0.18, topRadius: 0.08, bottomRadius: 0.08, curve: 1, bulge: 0.16, pleats: 0, pleatDepth: 0, sides: 0, lobes: 10, lobeDepth: 0.14 },
 };
 
 // Materials for ribs, rings and woven strands.
@@ -147,11 +150,21 @@ export const LOOKS = {
 		ribs: { enabled: true, preset: 'Brass wire', ...STICK_MATERIALS[ 'Brass wire' ], count: 14, width: 3, depth: 3, twist: 0, rings: 3, ringWidth: 2.5, rims: true, placement: 'outside' },
 		bulbs: { count: 1, kelvin: 2200, lumens: 900, size: 0.006 },
 	},
-	'Saucer pendant': {
-		form: 'Saucer', material: 'Polymer skin', lining: NO_LINING, perforation: NO_PERF,
-		ribs: { enabled: true, preset: 'White steel wire', ...STICK_MATERIALS[ 'White steel wire' ], count: 24, width: 3.5, depth: 3, twist: 0, rings: 9, ringWidth: 3, rims: true, placement: 'inside' },
-		bulbs: { count: 1, kelvin: 2700, lumens: 1100, size: 0.03, height: 0.5 },
-		mount: { type: 'pendant', drop: 0.9, suspension: 'cord', cordColor: '#efebe4' },
+	'Pattypan': {
+		form: 'Pattypan', material: 'Rice paper', lining: NO_LINING, perforation: NO_PERF,
+		bulbs: { count: 1, kelvin: 2700, lumens: 900, size: 0.03 },
+	},
+	'Frosted constellation': {
+		form: 'Drum', material: 'Frosted glass', lining: NO_LINING, perforation: NO_PERF,
+		orbs: { enabled: true, branches: 3, levels: 2, spread: 52, length: 0.24, count: 9, size: 0.055, stretch: 1.15, preset: 'Frosted white' },
+		bulbs: { count: 1, kelvin: 2700, lumens: 280, size: 0.018 },
+		mount: { type: 'pendant', drop: 0.72, suspension: 'rod', cordColor: '#2a2622' },
+	},
+	'Black orb constellation': {
+		form: 'Drum', material: 'Frosted glass', lining: NO_LINING, perforation: NO_PERF,
+		orbs: { enabled: true, branches: 3, levels: 2, spread: 54, length: 0.25, count: 9, size: 0.052, stretch: 1.35, preset: 'Frosted black' },
+		bulbs: { count: 1, kelvin: 2400, lumens: 260, size: 0.016 },
+		mount: { type: 'pendant', drop: 0.7, suspension: 'rod', cordColor: '#1b1a19' },
 	},
 	'PH 5 classic': {
 		form: 'Drum', material: 'Rice paper', lining: NO_LINING, perforation: NO_PERF,
@@ -203,10 +216,11 @@ export const LOOKS = {
 export function defaultState() {
 
 	return {
-		version: 4,
+		version: 5,
 		look: 'Paper drum',
 		render: { mode: 'Preview', exposure: 0.16, toneMapping: 'Neutral', whiteBalance: 3800, bounces: 6, renderScale: 1, maxSamples: 2000 },
 		shade: { form: 'Drum', ...FORM_PRESETS.Drum, thickness: 1.5, mount: 1.22, skin: true },
+		orbs: defaultOrbs(),
 		ribs: defaultRibs(),
 		weave: defaultWeave(),
 		ph: defaultPH(),
