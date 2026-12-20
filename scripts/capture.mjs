@@ -60,7 +60,9 @@ for ( const look of looks ) {
 	}
 
 	await page.waitForTimeout( 1500 );
+	if ( process.env.HIDE_GUI ) await page.evaluate( () => window.lucitela.ui.hide() );
 	await page.screenshot( { path: `${ out }/${ slug }-preview.png` } );
+	await page.evaluate( () => window.lucitela.ui.show() );
 	if ( process.env.PREVIEW_ONLY ) continue;
 
 	await page.evaluate( scale => {
