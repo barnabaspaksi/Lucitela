@@ -5,6 +5,8 @@ import {
 import { buildShadeGeometry, shadeRadius, getWeaveNormalMap, drawPerforation, makePerforationTexture } from './shade.js';
 import { lightColor } from './kelvin.js';
 import { PhysicalSpotLight } from 'three-gpu-pathtracer';
+import { buildRibsGeometry, buildWeaveGeometry, drawStructureShadowMask } from './structure.js';
+import { CanvasTexture, NoColorSpace, BufferGeometry, MeshBasicMaterial, GreaterDepth } from 'three';
 
 export const MAX_BULBS = 6;
 const _c = new Color();
@@ -31,6 +33,22 @@ export function createLamp() {
 	const innerMat = new MeshPhysicalMaterial( { side: DoubleSide } );
 	const shade = new Mesh( buildShadeGeometry( { height: 0.3, topRadius: 0.2, bottomRadius: 0.2, curve: 1, bulge: 0, pleats: 0, pleatDepth: 0, sides: 0, thickness: 1.5 } ), [ outerMat, innerMat ] );
 	group.add( shade );
+
+	// Stick structures: ribs/rings and basket weave, each one merged mesh with its own material.
+	const ribsMat = new MeshPhysicalMaterial();
+	const weaveMat = new MeshPhysicalMaterial();
+	const ribsMesh = new Mesh( new BufferGeometry(), ribsMat );
+	const weaveMesh = new Mesh( new BufferGeometry(), weaveMat );
+	// Preview-only: rib silhouettes seen through the glowing skin (drawn only where the ribs
+	// are behind other surfaces). The path tracer gets the real occlusion instead.
+	const ribsGhost = new Mesh( ribsMesh.geometry, new MeshBasicMaterial( {
+		color: '#1a140e', transparent: true, opacity: 0.5, depthFunc: GreaterDepth, depthWrite: false,
+	} ) );
+	ribsGhost.renderOrder = 10;
+	group.add( ribsMesh, weaveMesh, ribsGhost );
+	const maskCanvas = document.createElement( 'canvas' );
+	const maskTexture = new CanvasTexture( maskCanvas );
+	maskTexture.colorSpace = NoColorSpace;
 
 	const perfCanvas = document.createElement( 'canvas' );
 	const perfTexture = makePerforationTexture( perfCanvas );
@@ -85,6 +103,8 @@ export function createLamp() {
 
 	} );
 
+	ribsGhost.castShadow = ribsGhost.receiveShadow = false;
+
 	const _d = new Vector3(), _q = new Quaternion(), _up = new Vector3( 0, 1, 0 );
 	function placeRod( mesh, from, to ) {
 
@@ -97,7 +117,20 @@ export function createLamp() {
 
 	}
 
-	let lastGeomKey = '', lastPerfKey = '';
+	let lastGeomKey = '', lastPerfKey = '', lastRibsKey = '', lastWeaveKey = '', lastMaskKey = '';
+
+	function applyStickMaterial( mat, m ) {
+
+		mat.color.set( m.color );
+		mat.roughness = m.roughness;
+		mat.metalness = m.metalness;
+		mat.transmission = m.translucency;
+		mat.ior = 1.5;
+		mat.thickness = m.translucency > 0 ? 0.002 : 0;
+		mat.attenuationColor.set( m.color );
+		mat.attenuationDistance = m.translucency > 0 ? 0.004 : Infinity;
+
+	}
 
 	// Returns which path tracer resources need refreshing.
 	function update( state, mode ) {
@@ -117,6 +150,42 @@ export function createLamp() {
 		}
 
 		shade.position.y = s.mount;
+		const skin = s.skin !== false;
+		if ( shade.visible !== skin ) {
+
+			shade.visible = skin;
+			changes.geometry = true;
+
+		}
+
+		// Ribs and weave
+		const rb = state.ribs, wv = state.weave;
+		const ribsKey = rb.enabled ? JSON.stringify( [ s, rb.count, rb.width, rb.depth, rb.twist, rb.rings, rb.ringWidth, rb.rims, rb.placement ] ) : 'off';
+		if ( ribsKey !== lastRibsKey ) {
+
+			ribsMesh.geometry.dispose();
+			ribsMesh.geometry = rb.enabled ? buildRibsGeometry( s, rb, skin ) : new BufferGeometry();
+			ribsMesh.visible = rb.enabled;
+			ribsGhost.geometry = ribsMesh.geometry;
+			lastRibsKey = ribsKey;
+			changes.geometry = true;
+
+		}
+
+		const weaveKey = wv.enabled ? JSON.stringify( [ s, wv.strands, wv.angle, wv.width, wv.thickness, wv.crossing, wv.rims ] ) : 'off';
+		if ( weaveKey !== lastWeaveKey ) {
+
+			weaveMesh.geometry.dispose();
+			weaveMesh.geometry = wv.enabled ? buildWeaveGeometry( s, wv, skin ) : new BufferGeometry();
+			weaveMesh.visible = wv.enabled;
+			lastWeaveKey = weaveKey;
+			changes.geometry = true;
+
+		}
+
+		ribsMesh.position.y = weaveMesh.position.y = s.mount;
+		applyStickMaterial( ribsMat, rb );
+		applyStickMaterial( weaveMat, wv );
 
 		// Perforation
 		const perfKey = JSON.stringify( [ pf, s.height, s.topRadius, s.bottomRadius, s.bulge, s.curve ] );
@@ -270,7 +339,7 @@ export function createLamp() {
 
 		// Preview-only approximation of light diffusing through the shade wall. The path
 		// tracer needs none of this; it transports light through the shell physically.
-		const T = ln.enabled ? 0 : m.translucency * ( 1 - m.metalness ) * Math.exp( - m.absorption * 1.2 );
+		const T = ln.enabled || ! skin ? 0 : m.translucency * ( 1 - m.metalness ) * Math.exp( - m.absorption * 1.2 );
 		const tint = new Color( m.color );
 		const meanR = ( s.topRadius + s.bottomRadius ) / 2 + s.bulge * 0.6;
 		if ( totalCd > 0 ) avgColor.multiplyScalar( 1 / totalCd );
@@ -282,18 +351,54 @@ export function createLamp() {
 
 		}
 
+		// Ribs inside a glowing skin read as darker lines in the preview glow.
+		const useMask = mode === 'Preview' && skin && rb.enabled && rb.placement === 'inside';
+		if ( useMask ) {
+
+			const maskKey = ribsKey;
+			if ( maskKey !== lastMaskKey ) {
+
+				drawStructureShadowMask( s, rb, maskCanvas );
+				maskTexture.needsUpdate = true;
+				lastMaskKey = maskKey;
+
+			}
+
+		}
+
+		// The rasterizer's transmission pass would show the bright interior straight through
+		// the skin and drown the rib shadows; the glow already stands in for translucency.
+		if ( useMask ) outerMat.transmission = innerMat.transmission = 0;
+		ribsGhost.visible = useMask;
+
+		if ( ( outerMat.emissiveMap !== null ) !== useMask ) {
+
+			outerMat.emissiveMap = useMask ? maskTexture : null;
+			outerMat.needsUpdate = true;
+
+		}
+
 		if ( mode === 'Preview' ) {
 
 			const irradiance = totalCd / ( meanR * meanR );
 			outerMat.emissive.copy( avgColor ).multiply( tint );
 			outerMat.emissiveIntensity = T * irradiance / Math.PI * 0.6;
 			innerMat.emissive.setRGB( 0, 0, 0 );
+			// Translucent sticks (rattan, paper cord) glow faintly when backlit.
+			for ( const [ mat, cfg ] of [ [ ribsMat, rb ], [ weaveMat, wv ] ] ) {
+
+				mat.emissive.copy( avgColor ).multiply( mat.color );
+				mat.emissiveIntensity = cfg.translucency * ( 1 - cfg.metalness ) * irradiance / Math.PI * 0.25;
+
+			}
 
 		} else {
 
 			outerMat.emissive.setRGB( 0, 0, 0 );
 			outerMat.emissiveIntensity = 0;
 			innerMat.emissive.setRGB( 0, 0, 0 );
+			ribsMat.emissive.setRGB( 0, 0, 0 );
+			weaveMat.emissive.setRGB( 0, 0, 0 );
 
 		}
 

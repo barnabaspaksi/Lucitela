@@ -1,5 +1,5 @@
 import {
-	WebGLRenderer, Scene, PerspectiveCamera, Color, NeutralToneMapping, PCFSoftShadowMap, SRGBColorSpace, AmbientLight,
+	WebGLRenderer, Scene, PerspectiveCamera, Color, NeutralToneMapping, AgXToneMapping, ACESFilmicToneMapping, PCFSoftShadowMap, SRGBColorSpace, AmbientLight,
 } from 'three';
 import { lightColor } from './kelvin.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -17,6 +17,7 @@ const renderer = new WebGLRenderer( { antialias: true, preserveDrawingBuffer: tr
 renderer.setPixelRatio( Math.min( window.devicePixelRatio, 2 ) );
 renderer.setSize( window.innerWidth, window.innerHeight );
 renderer.toneMapping = NeutralToneMapping;
+const TONE_MAPPINGS = { AgX: AgXToneMapping, Neutral: NeutralToneMapping, ACES: ACESFilmicToneMapping };
 renderer.outputColorSpace = SRGBColorSpace;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = PCFSoftShadowMap;
@@ -108,6 +109,7 @@ function applyState() {
 
 	scene.environment = null;
 	renderer.toneMappingExposure = state.render.exposure;
+	renderer.toneMapping = TONE_MAPPINGS[ state.render.toneMapping ] ?? NeutralToneMapping;
 	room.update( state.room, state.render.whiteBalance );
 	room.pane.visible = state.render.mode === 'Preview';
 	const changes = lamp.update( state, state.render.mode );
@@ -285,4 +287,4 @@ function frame() {
 frame();
 
 // Exposed for automated checks and console tinkering.
-window.lucitela = { state, ui, pathTracer, renderer, applyState, ROOM };
+window.lucitela = { state, ui, pathTracer, renderer, scene, camera, controls, applyState, ROOM };

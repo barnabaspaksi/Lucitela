@@ -1,5 +1,6 @@
 import GUI from 'lil-gui';
-import { FORM_PRESETS, MATERIAL_PRESETS, LOOKS } from './presets.js';
+import { FORM_PRESETS, MATERIAL_PRESETS, LOOKS, STICK_MATERIALS, defaultRibs, defaultWeave } from './presets.js';
+import { weaveOpenness } from './structure.js';
 import { MAX_BULBS } from './lamp.js';
 import { kelvinToLinearRGB } from './kelvin.js';
 
@@ -13,6 +14,7 @@ export function buildGui( state, cb ) {
 	const fr = gui.addFolder( 'Render' );
 	fr.add( state.render, 'mode', [ 'Preview', 'Path traced' ] ).name( 'mode' ).onChange( cb.onModeChange );
 	fr.add( state.render, 'exposure', 0.05, 4, 0.01 ).onChange( change );
+	fr.add( state.render, 'toneMapping', [ 'AgX', 'Neutral', 'ACES' ] ).name( 'tone mapping' ).onChange( change );
 	fr.add( state.render, 'whiteBalance', 2000, 6500, 50 ).name( 'white balance (K)' ).onChange( change );
 	fr.add( state.render, 'bounces', 1, 12, 1 ).name( 'light bounces' ).onChange( change );
 	fr.add( state.render, 'renderScale', 0.25, 1, 0.05 ).name( 'path trace resolution' ).onChange( change );
@@ -27,10 +29,15 @@ export function buildGui( state, cb ) {
 		Object.assign( state.material, MATERIAL_PRESETS[ look.material ], { preset: look.material } );
 		Object.assign( state.lining, look.lining );
 		Object.assign( state.perforation, look.perforation );
+		Object.assign( state.ribs, defaultRibs(), look.ribs );
+		Object.assign( state.weave, defaultWeave(), look.weave );
+		state.shade.skin = look.skin ?? true;
 		const { kelvin, lumens, ...rest } = look.bulbs;
 		Object.assign( state.bulbs, rest, { kelvin, lumens } );
 		state.bulbs.list.forEach( b => Object.assign( b, { kelvin, lumens, on: true } ) );
 		rebuildBulbFolders();
+		if ( state.ribs.enabled ) fr2.open();
+		if ( state.weave.enabled ) fw.open();
 		refresh();
 		cb.onStructureChange();
 
@@ -45,6 +52,7 @@ export function buildGui( state, cb ) {
 		change();
 
 	} );
+	fs.add( state.shade, 'skin' ).name( 'shade skin (fabric / glass)' ).onChange( change );
 	fs.add( state.shade, 'height', 0.1, 0.7, 0.005 ).name( 'height (m)' ).onChange( change );
 	fs.add( state.shade, 'topRadius', 0.03, 0.4, 0.005 ).name( 'top radius (m)' ).onChange( change );
 	fs.add( state.shade, 'bottomRadius', 0.03, 0.4, 0.005 ).name( 'bottom radius (m)' ).onChange( change );
@@ -89,6 +97,54 @@ export function buildGui( state, cb ) {
 	fp.add( state.perforation, 'stagger' ).onChange( change );
 	fp.add( state.perforation, 'margin', 0, 0.3, 0.01 ).name( 'solid margin' ).onChange( change );
 	fp.close();
+
+	// Stick structures
+	const stickMaterial = ( folder, target ) => {
+
+		folder.add( target, 'preset', Object.keys( STICK_MATERIALS ) ).name( 'material' ).onChange( name => {
+
+			Object.assign( target, STICK_MATERIALS[ name ] );
+			refresh();
+			change();
+
+		} );
+		folder.addColor( target, 'color' ).onChange( change );
+		folder.add( target, 'roughness', 0, 1, 0.01 ).onChange( change );
+		folder.add( target, 'metalness', 0, 1, 0.01 ).onChange( change );
+		folder.add( target, 'translucency', 0, 1, 0.01 ).onChange( change );
+
+	};
+
+	const fr2 = gui.addFolder( 'Structure · ribs & rings' );
+	fr2.add( state.ribs, 'enabled' ).name( 'ribs' ).onChange( change );
+	fr2.add( state.ribs, 'placement', [ 'inside', 'outside' ] ).name( 'against skin' ).onChange( change );
+	fr2.add( state.ribs, 'count', 0, 64, 1 ).name( 'meridional ribs' ).onChange( change );
+	fr2.add( state.ribs, 'width', 0.5, 20, 0.1 ).name( 'rib width (mm)' ).onChange( change );
+	fr2.add( state.ribs, 'depth', 0.5, 20, 0.1 ).name( 'rib thickness (mm)' ).onChange( change );
+	fr2.add( state.ribs, 'twist', - 360, 360, 1 ).name( 'twist (°)' ).onChange( change );
+	fr2.add( state.ribs, 'rings', 0, 30, 1 ).onChange( change );
+	fr2.add( state.ribs, 'ringWidth', 0.5, 20, 0.1 ).name( 'ring width (mm)' ).onChange( change );
+	fr2.add( state.ribs, 'rims' ).name( 'top & bottom rims' ).onChange( change );
+	stickMaterial( fr2, state.ribs );
+	fr2.close();
+
+	const fw = gui.addFolder( 'Structure · basket weave' );
+	const openness = { get value() {
+
+		return `${ Math.round( weaveOpenness( state.shade, state.weave ) * 100 ) } %`;
+
+	} };
+	const weaveChange = change;
+	fw.add( state.weave, 'enabled' ).name( 'weave' ).onChange( weaveChange );
+	fw.add( state.weave, 'strands', 2, 48, 2 ).name( 'strands per direction' ).onChange( weaveChange );
+	fw.add( state.weave, 'angle', 10, 75, 1 ).name( 'strand angle (°)' ).onChange( weaveChange );
+	fw.add( state.weave, 'width', 1, 40, 0.5 ).name( 'strand width (mm)' ).onChange( weaveChange );
+	fw.add( state.weave, 'thickness', 0.5, 8, 0.1 ).name( 'strand thickness (mm)' ).onChange( weaveChange );
+	fw.add( state.weave, 'crossing', 0, 10, 0.1 ).name( 'over/under depth (mm)' ).onChange( weaveChange );
+	fw.add( state.weave, 'rims' ).name( 'binding rims' ).onChange( weaveChange );
+	fw.add( openness, 'value' ).name( 'openness' ).disable().listen();
+	stickMaterial( fw, state.weave );
+	fw.close();
 
 	// Bulbs
 	const fb = gui.addFolder( 'Light sources' );
