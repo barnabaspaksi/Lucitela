@@ -1,5 +1,5 @@
 // Saved-design compatibility check: node scripts/check-saves.mjs [url]
-// Loads hand-made v1 and v2 saves and a v3 round trip through localStorage and checks that
+// Loads hand-made v1, v2 and v3 (PR #4) saves and a v4 round trip through localStorage and checks that
 // old values survive and newer settings get their defaults.
 import { chromium } from 'playwright';
 
@@ -24,9 +24,16 @@ const v2 = structuredClone( current );
 delete v2.ph; delete v2.mount; v2.version = 2;
 v2.ribs.enabled = true; v2.ribs.count = 30; v2.shade.mount = 1.1;
 
+// v3: PH tiers and mount, but no lamp-wide facets and no per-tier shape overrides.
 const v3 = structuredClone( current );
+v3.version = 3; delete v3.ph.sides;
+v3.ph.list.forEach( t => [ 'diameter', 'depth', 'curvature', 'sides', 'offset' ].forEach( k => delete t[ k ] ) );
 v3.ph.enabled = true; v3.ph.tiers = 4; v3.ph.list[ 2 ].color = '#abcdef'; v3.ph.shield.diameter = 0.17; v3.ph.cone.enabled = false;
 v3.mount = { type: 'pendant', drop: 0.66, suspension: 'rod', canopy: 0.2, cordColor: '#ff0000' };
+
+const v4 = structuredClone( current );
+v4.ph.enabled = true; v4.ph.sides = 6; v4.ph.list[ 1 ].diameter = 1.2; v4.ph.list[ 1 ].offset = 0.02; v4.ph.list[ 2 ].sides = 0;
+v4.ph.list[ 0 ].curvature = 1.4; v4.ribs.enabled = true; v4.weave.enabled = true;
 
 async function load( saved ) {
 
@@ -54,8 +61,20 @@ ok( 'v2 gets PH off, floor mount, shield/cone defaults', ! s.ph.enabled && s.mou
 s = await load( v3 );
 ok( 'v3 round-trips PH tiers, per-tier finish, shield, cone', s.ph.enabled && s.ph.tiers === 4 && s.ph.list[ 2 ].color === '#abcdef' && s.ph.shield.diameter === 0.17 && ! s.ph.cone.enabled );
 ok( 'v3 round-trips mount', JSON.stringify( s.mount ) === JSON.stringify( v3.mount ) );
+ok( 'v3 gets round tiers without shape overrides', s.ph.sides === 0 && s.ph.list.every( t => t.diameter === 1 && t.depth === 1 && t.curvature === 1 && t.sides === - 1 && t.offset === 0 ) );
+ok( 'v3 is upgraded to the current version', s.version === current.version );
 const exported = await page.evaluate( () => JSON.stringify( window.lucitela.state ) );
 ok( 'export after reload equals the imported design', JSON.stringify( JSON.parse( exported ) ) === JSON.stringify( s ) );
+
+s = await load( v4 );
+ok( 'v4 round-trips facets and per-tier overrides', s.ph.sides === 6 && s.ph.list[ 1 ].diameter === 1.2 && s.ph.list[ 1 ].offset === 0.02 && s.ph.list[ 2 ].sides === 0 && s.ph.list[ 0 ].curvature === 1.4 );
+ok( 'v4 keeps ribs and weave on a PH lamp', s.ribs.enabled && s.weave.enabled && s.ph.enabled );
+ok( 'v4 PH lamp builds rib and weave geometry', await page.evaluate( () => {
+
+	const { lamp } = window.lucitela;
+	return lamp.ribsMesh.visible && lamp.weaveMesh.visible && lamp.ribsMesh.geometry.attributes.position.count > 0 && lamp.weaveMesh.geometry.attributes.position.count > 0;
+
+} ) );
 
 const partial = structuredClone( v3 );
 delete partial.ph.shield.depth; delete partial.ph.list;

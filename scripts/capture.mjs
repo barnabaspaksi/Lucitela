@@ -53,6 +53,7 @@ for ( const look of looks ) {
 			const { state, ui, applyState } = window.lucitela;
 			new Function( 'state', code )( state );
 			ui.controllersRecursive().forEach( c => c.updateDisplay() );
+			ui.sync?.();
 			applyState();
 
 		}, process.env.SETUP );

@@ -63,7 +63,16 @@ export function defaultWeave() {
 
 }
 
+// A tier's finish plus its shape overrides: diameter, depth and curvature multiply what the
+// lamp-wide settings give the tier, sides = −1 follows the lamp's facets, and offset (m)
+// lowers the tier further below the one above.
 export function phTier( finish, color ) {
+
+	return { ...phFinish( finish, color ), diameter: 1, depth: 1, curvature: 1, sides: - 1, offset: 0 };
+
+}
+
+export function phFinish( finish, color ) {
 
 	return { preset: finish, ...PH_FINISHES[ finish ], ...( color ? { color } : {} ) };
 
@@ -72,11 +81,11 @@ export function phTier( finish, color ) {
 export function defaultPH() {
 
 	return {
-		enabled: false, tiers: 3, diameter: 0.5, taper: 0.66, depth: 0.1, curvature: 1.9, spacing: 0.06, opening: 0.42,
+		enabled: false, tiers: 3, diameter: 0.5, taper: 0.66, depth: 0.1, curvature: 1.9, spacing: 0.06, opening: 0.42, sides: 0,
 		thickness: 1.2, whiteUndersides: true, finish: 'Matte white',
 		list: Array.from( { length: 5 }, () => phTier( 'Matte white' ) ),
-		shield: { enabled: true, diameter: 0.13, depth: 0.03, offset: 0.035, ...phTier( 'Matte white' ) },
-		cone: { enabled: true, diameter: 0.15, height: 0.05, ...phTier( 'Red reflector' ) },
+		shield: { enabled: true, diameter: 0.13, depth: 0.03, offset: 0.035, ...phFinish( 'Matte white' ) },
+		cone: { enabled: true, diameter: 0.15, height: 0.05, ...phFinish( 'Red reflector' ) },
 	};
 
 }
@@ -148,8 +157,8 @@ export const LOOKS = {
 		form: 'Drum', material: 'Rice paper', lining: NO_LINING, perforation: NO_PERF,
 		ph: { enabled: true, tiers: 3, diameter: 0.5, taper: 0.64, depth: 0.105, curvature: 1.9, spacing: 0.055, opening: 0.42, thickness: 1.2, whiteUndersides: true, finish: 'Matte white',
 			list: [ phTier( 'Matte white' ), phTier( 'Matte white' ), phTier( 'Matte white' ), phTier( 'Matte white' ), phTier( 'Matte white' ) ],
-			shield: { enabled: true, diameter: 0.13, depth: 0.03, offset: 0.035, ...phTier( 'Matte white' ) },
-			cone: { enabled: true, diameter: 0.15, height: 0.05, ...phTier( 'Red reflector' ) } },
+			shield: { enabled: true, diameter: 0.13, depth: 0.03, offset: 0.035, ...phFinish( 'Matte white' ) },
+			cone: { enabled: true, diameter: 0.15, height: 0.05, ...phFinish( 'Red reflector' ) } },
 		bulbs: { count: 1, kelvin: 2700, lumens: 1200, size: 0.03, height: 0.42 },
 		mount: { type: 'pendant', drop: 0.95, suspension: 'cord', cordColor: '#efebe4' },
 	},
@@ -157,8 +166,8 @@ export const LOOKS = {
 		form: 'Drum', material: 'Rice paper', lining: NO_LINING, perforation: NO_PERF,
 		ph: { enabled: true, tiers: 3, diameter: 0.5, taper: 0.64, depth: 0.105, curvature: 1.9, spacing: 0.055, opening: 0.42, thickness: 1.2, whiteUndersides: true, finish: 'Painted metal',
 			list: [ phTier( 'Painted metal', '#55684f' ), phTier( 'Painted metal', '#7d8f6e' ), phTier( 'Painted metal', '#a9b597' ), phTier( 'Painted metal', '#c9d1bb' ), phTier( 'Painted metal', '#dde2d2' ) ],
-			shield: { enabled: true, diameter: 0.13, depth: 0.03, offset: 0.035, ...phTier( 'Painted metal', '#55684f' ) },
-			cone: { enabled: true, diameter: 0.15, height: 0.05, ...phTier( 'Blue reflector' ) } },
+			shield: { enabled: true, diameter: 0.13, depth: 0.03, offset: 0.035, ...phFinish( 'Painted metal', '#55684f' ) },
+			cone: { enabled: true, diameter: 0.15, height: 0.05, ...phFinish( 'Blue reflector' ) } },
 		bulbs: { count: 1, kelvin: 2700, lumens: 1200, size: 0.03, height: 0.42 },
 		mount: { type: 'pendant', drop: 0.95, suspension: 'cord', cordColor: '#2b3328' },
 	},
@@ -166,8 +175,8 @@ export const LOOKS = {
 		form: 'Drum', material: 'Rice paper', lining: NO_LINING, perforation: NO_PERF,
 		ph: { enabled: true, tiers: 3, diameter: 0.4, taper: 0.72, depth: 0.085, curvature: 1.6, spacing: 0.05, opening: 0.45, thickness: 2.5, whiteUndersides: false, finish: 'Opal glass',
 			list: Array.from( { length: 5 }, () => phTier( 'Opal glass' ) ),
-			shield: { enabled: false, diameter: 0.1, depth: 0.025, offset: 0.03, ...phTier( 'Opal glass' ) },
-			cone: { enabled: false, diameter: 0.12, height: 0.04, ...phTier( 'Matte white' ) } },
+			shield: { enabled: false, diameter: 0.1, depth: 0.025, offset: 0.03, ...phFinish( 'Opal glass' ) },
+			cone: { enabled: false, diameter: 0.12, height: 0.04, ...phFinish( 'Matte white' ) } },
 		bulbs: { count: 1, kelvin: 2700, lumens: 1000, size: 0.03, height: 0.4 },
 		mount: { type: 'pendant', drop: 0.9, suspension: 'rod' },
 	},
@@ -175,8 +184,8 @@ export const LOOKS = {
 		form: 'Drum', material: 'Rice paper', lining: NO_LINING, perforation: NO_PERF,
 		ph: { enabled: true, tiers: 3, diameter: 0.4, taper: 0.66, depth: 0.09, curvature: 1.8, spacing: 0.05, opening: 0.42, thickness: 1, whiteUndersides: true, finish: 'Brushed brass',
 			list: Array.from( { length: 5 }, () => phTier( 'Brushed brass' ) ),
-			shield: { enabled: true, diameter: 0.11, depth: 0.025, offset: 0.03, ...phTier( 'Brushed brass' ) },
-			cone: { enabled: false, diameter: 0.12, height: 0.04, ...phTier( 'Matte white' ) } },
+			shield: { enabled: true, diameter: 0.11, depth: 0.025, offset: 0.03, ...phFinish( 'Brushed brass' ) },
+			cone: { enabled: false, diameter: 0.12, height: 0.04, ...phFinish( 'Matte white' ) } },
 		bulbs: { count: 1, kelvin: 2400, lumens: 1000, size: 0.03, height: 0.42 },
 		mount: { type: 'floor' },
 	},
@@ -184,8 +193,8 @@ export const LOOKS = {
 		form: 'Drum', material: 'Rice paper', lining: NO_LINING, perforation: NO_PERF,
 		ph: { enabled: true, tiers: 4, diameter: 0.55, taper: 0.72, depth: 0.08, curvature: 2.2, spacing: 0.04, opening: 0.5, thickness: 1, whiteUndersides: true, finish: 'Brushed copper',
 			list: Array.from( { length: 5 }, () => phTier( 'Brushed copper' ) ),
-			shield: { enabled: true, diameter: 0.14, depth: 0.03, offset: 0.035, ...phTier( 'Brushed copper' ) },
-			cone: { enabled: true, diameter: 0.16, height: 0.045, ...phTier( 'Matte white' ) } },
+			shield: { enabled: true, diameter: 0.14, depth: 0.03, offset: 0.035, ...phFinish( 'Brushed copper' ) },
+			cone: { enabled: true, diameter: 0.16, height: 0.045, ...phFinish( 'Matte white' ) } },
 		bulbs: { count: 1, kelvin: 2500, lumens: 1400, size: 0.03, height: 0.45 },
 		mount: { type: 'pendant', drop: 0.9, suspension: 'cord', cordColor: '#1b1a19' },
 	},
@@ -194,7 +203,7 @@ export const LOOKS = {
 export function defaultState() {
 
 	return {
-		version: 3,
+		version: 4,
 		look: 'Paper drum',
 		render: { mode: 'Preview', exposure: 0.16, toneMapping: 'Neutral', whiteBalance: 3800, bounces: 6, renderScale: 1, maxSamples: 2000 },
 		shade: { form: 'Drum', ...FORM_PRESETS.Drum, thickness: 1.5, mount: 1.22, skin: true },

@@ -18,6 +18,22 @@ export function shadeRadius( p, t, theta ) {
 
 }
 
+// Radius of the actual shade surface, including flat facets between polygon corners.
+export function shadeSurfaceRadius( p, t, theta ) {
+
+	let r = shadeRadius( p, t, theta );
+	if ( p.sides >= 3 ) {
+
+		const seg = Math.PI * 2 / p.sides;
+		const local = ( ( theta % seg ) + seg ) % seg;
+		r *= Math.cos( Math.PI / p.sides ) / Math.cos( local - Math.PI / p.sides );
+
+	}
+
+	return r;
+
+}
+
 // Outward unit normal of the profile curve in the (radial, up) plane at height t.
 export function profileNormal( p, t, theta ) {
 
@@ -45,8 +61,13 @@ export function shadeMeanRadius( p ) {
 export function buildShadeGeometry( p ) {
 
 	const faceted = p.sides >= 3;
-	const ns = faceted ? p.sides : Math.max( 128, p.pleats * 12 );
-	const nt = Math.max( 48, Math.round( 48 * ( p.bulge > 0 || p.curve !== 1 ? 1.5 : 1 ) ) );
+	const pleated = p.pleats > 0 && p.pleatDepth > 0;
+	// Unpleated facets are flat between corners. Pleats ride on those faces, so the mesh
+	// needs samples around the polygon as well, matching the surface the ribs follow.
+	const ns = faceted
+		? ( pleated ? Math.max( p.sides * 24, p.pleats * 8 ) : p.sides )
+		: Math.max( 128, p.pleats * 12 );
+	const nt = Math.max( 48, Math.round( 48 * ( p.bulge !== 0 || p.curve !== 1 ? 1.5 : 1 ) ) );
 	const thick = p.thickness / 1000;
 
 	const pos = [], uv = [], idx = [];
@@ -62,7 +83,7 @@ export function buildShadeGeometry( p ) {
 
 			const theta = ( j / ns ) * Math.PI * 2;
 			const [ nr, ny ] = inset ? profileNormal( p, t, theta ) : [ 1, 0 ];
-			const r = shadeRadius( p, t, theta ) - inset * nr;
+			const r = shadeSurfaceRadius( p, t, theta ) - inset * nr;
 			out.push( [ Math.cos( theta ) * r, t * p.height - inset * ny, Math.sin( theta ) * r ] );
 
 		}

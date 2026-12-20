@@ -1,4 +1,4 @@
-import { BufferGeometry, Float32BufferAttribute } from 'three';
+import { BufferGeometry, Float32BufferAttribute, Vector3 } from 'three';
 
 // PH-style layered reflector lamps: concentric, downward-curving tiers that hide the bulb
 // from normal viewing angles and send its light out via their (usually white) undersides.
@@ -14,9 +14,27 @@ export function tierCount( ph ) {
 
 }
 
+// Facet count of tier i: its own override, or the lamp-wide setting (0 = round).
+export function tierSides( ph, i ) {
+
+	const own = ph.list[ i ]?.sides ?? - 1;
+	return own >= 0 ? own : ph.sides ?? 0;
+
+}
+
+// Radius multiplier of a polygonal outline with corners at θ = k·2π/sides (1 when round).
+export function facetFactor( sides, theta ) {
+
+	if ( sides < 3 ) return 1;
+	const seg = Math.PI * 2 / sides;
+	const local = ( ( theta % seg ) + seg ) % seg;
+	return Math.cos( Math.PI / sides ) / Math.cos( local - Math.PI / sides );
+
+}
+
 // Tier profile: from the inner edge (s = 0, top) out to the rim (s = 1, bottom).
 // y drops as s^curvature, so curvature > 1 gives the PH dome that steepens towards the rim.
-function tierY( tier, r ) {
+export function tierY( tier, r ) {
 
 	const s = Math.min( Math.max( ( r - tier.rIn ) / ( tier.rRim - tier.rIn ), 0 ), 1 );
 	return tier.yTop - tier.depth * Math.pow( s, tier.curvature );
@@ -50,10 +68,13 @@ export function phLayout( ph, bulbs, pole = false ) {
 	const tiers = [];
 	for ( let i = 0; i < n; i ++ ) {
 
-		const rRim = R0 * Math.pow( ph.taper, i );
+		// Per-tier overrides scale what the lamp-wide settings give this tier.
+		const own = ph.list[ i ] ?? {};
+		const rRim = Math.max( 0.03, R0 * Math.pow( ph.taper, i ) * ( own.diameter ?? 1 ) );
 		const rIn = i === 0 ? Math.min( TOP_HOLE, rRim * 0.5 ) : Math.max( SHIELD_HOLE + 0.01, rRim * ph.opening );
-		const depth = ph.depth * Math.pow( rRim / R0, 0.7 );
-		const tier = { rIn, rRim, depth, curvature: ph.curvature, yTop: 0 };
+		const depth = ph.depth * Math.pow( rRim / R0, 0.7 ) * ( own.depth ?? 1 );
+		const sides = tierSides( ph, i );
+		const tier = { rIn, rRim, depth, curvature: ph.curvature * ( own.curvature ?? 1 ), sides, yTop: 0 };
 		if ( i === 0 ) {
 
 			tier.yTop = 0;
@@ -61,15 +82,17 @@ export function phLayout( ph, bulbs, pole = false ) {
 		} else {
 
 			// Rims step down by `spacing`; then push the tier lower if it would touch the one above.
+			// A faceted tier above dips lowest mid-facet, where its outline is pulled in.
 			const above = tiers[ i - 1 ];
-			tier.yTop = above.yTop - above.depth - ph.spacing + depth;
+			tier.yTop = above.yTop - above.depth - ph.spacing - ( own.offset ?? 0 ) + depth;
 			let shift = 0;
-			const r1 = Math.min( above.rRim, rRim );
+			const inset = facetFactor( above.sides, Math.PI / Math.max( above.sides, 1 ) );
+			const r1 = Math.min( above.rRim * inset, rRim );
 			for ( let k = 0; k <= 24; k ++ ) {
 
 				const r = rIn + ( r1 - rIn ) * k / 24;
-				if ( r < above.rIn ) continue;
-				const gap = ( tierY( above, r ) - thick ) - ( tierY( tier, r ) + thick );
+				if ( r < above.rIn * inset ) continue;
+				const gap = ( tierY( above, r / inset ) - thick ) - ( tierY( tier, r ) + thick );
 				shift = Math.max( shift, CLEARANCE - gap );
 
 			}
@@ -144,8 +167,9 @@ export function shieldProfile( shield, steps = 24 ) {
 
 // Revolves a profile [{ r, y }] into a shell of the given thickness, offset along the
 // profile normal. Material group 0 is the side the profile normal points to (a tier's top,
-// a bowl's inside) plus both edge bands; group 1 is the opposite face.
-export function revolveShell( profile, thickness, segments = 128 ) {
+// a bowl's inside) plus both edge bands; group 1 is the opposite face. With `sides` >= 3
+// the outline is a polygon: each facet is its own strip so the facets shade flat.
+export function revolveShell( profile, thickness, segments = 128, sides = 0 ) {
 
 	const m = profile.length;
 	const nrm = [], tan = [];
@@ -161,8 +185,40 @@ export function revolveShell( profile, thickness, segments = 128 ) {
 	const sideA = profile.map( p => [ p.r, p.y ] );
 	const sideB = profile.map( ( p, i ) => [ p.r - thickness * nrm[ i ][ 0 ], p.y - thickness * nrm[ i ][ 1 ] ] );
 
+	// Columns around the axis, grouped into strips that are triangulated separately.
+	// Each column has its angle, radius factor, and the direction and radial scale its
+	// normals use (a facet's normal points at its centre; radial scaling by k turns a
+	// meridian normal (nr, ny) into (nr, ny·k)).
+	const strips = [];
+	if ( sides >= 3 ) {
+
+		const seg = Math.PI * 2 / sides, k = Math.max( 1, Math.ceil( segments / sides ) ), cosA = Math.cos( Math.PI / sides );
+		for ( let f = 0; f < sides; f ++ ) {
+
+			const mid = ( f + 0.5 ) * seg;
+			strips.push( Array.from( { length: k + 1 }, ( _, j ) => {
+
+				const th = ( f + j / k ) * seg;
+				return { th, factor: facetFactor( sides, th ), dir: mid, scale: cosA, u: th / ( Math.PI * 2 ) };
+
+			} ) );
+
+		}
+
+	} else {
+
+		strips.push( Array.from( { length: segments + 1 }, ( _, j ) => {
+
+			const th = ( j / segments ) * Math.PI * 2;
+			return { th, factor: 1, dir: th, scale: 1, u: j / segments };
+
+		} ) );
+
+	}
+
+	const columns = strips.flat();
+	const row = columns.length;
 	const pos = [], nor = [], uv = [], idx = [];
-	const row = segments + 1;
 	// Grid of revolved rings. With rings ordered along `dir`, (a, c, b) faces along
 	// rotate(dir, +90°); `flip` faces the other way.
 	const grid = ( rings, normals, flip ) => {
@@ -171,23 +227,31 @@ export function revolveShell( profile, thickness, segments = 128 ) {
 		rings.forEach( ( [ r, y ], i ) => {
 
 			const [ nr, ny ] = normals[ i ];
-			for ( let j = 0; j <= segments; j ++ ) {
+			for ( const col of columns ) {
 
-				const th = ( j / segments ) * Math.PI * 2, c = Math.cos( th ), s = Math.sin( th );
-				pos.push( c * r, y, s * r );
-				nor.push( c * nr, ny, s * nr );
-				uv.push( j / segments, i / ( rings.length - 1 ) );
+				const rr = r * col.factor;
+				const sy = ny * col.scale, l = Math.hypot( nr, sy ) || 1;
+				pos.push( Math.cos( col.th ) * rr, y, Math.sin( col.th ) * rr );
+				nor.push( Math.cos( col.dir ) * nr / l, sy / l, Math.sin( col.dir ) * nr / l );
+				uv.push( col.u, i / ( rings.length - 1 ) );
 
 			}
 
 		} );
 		for ( let i = 0; i < rings.length - 1; i ++ ) {
 
-			for ( let j = 0; j < segments; j ++ ) {
+			let c0 = 0;
+			for ( const strip of strips ) {
 
-				const a = start + i * row + j, b = a + row, c = a + 1, d = b + 1;
-				if ( flip ) idx.push( a, b, c, c, b, d );
-				else idx.push( a, c, b, c, d, b );
+				for ( let j = 0; j < strip.length - 1; j ++ ) {
+
+					const a = start + i * row + c0 + j, b = a + row, c = a + 1, d = b + 1;
+					if ( flip ) idx.push( a, b, c, c, b, d );
+					else idx.push( a, c, b, c, d, b );
+
+				}
+
+				c0 += strip.length;
 
 			}
 
@@ -211,6 +275,30 @@ export function revolveShell( profile, thickness, segments = 128 ) {
 	g.addGroup( 0, groupA, 0 );
 	g.addGroup( groupA, idx.length - groupA, 1 );
 	return g;
+
+}
+
+// A tier's top face as a surface for ribs and weaves: t runs from the rim (0) up to the
+// inner edge (1), matching a shade's bottom-to-top t; the outward normal is the top side.
+export function tierSurface( tier, thickness ) {
+
+	const span = tier.rRim - tier.rIn;
+	let length = 0;
+	const prof = tierProfile( tier, 32 );
+	for ( let i = 1; i < prof.length; i ++ ) length += Math.hypot( prof[ i ].r - prof[ i - 1 ].r, prof[ i ].y - prof[ i - 1 ].y );
+	return {
+		thickness,
+		length,
+		meanRadius: ( tier.rRim + tier.rIn ) / 2,
+		ringSegments: tier.sides >= 3 ? tier.sides * 24 : 160,
+		point( t, theta, target = new Vector3() ) {
+
+			const r = tier.rRim - span * t;
+			const rr = r * facetFactor( tier.sides, theta );
+			return target.set( Math.cos( theta ) * rr, tierY( tier, r ), Math.sin( theta ) * rr );
+
+		},
+	};
 
 }
 
