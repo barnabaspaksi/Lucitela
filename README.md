@@ -96,6 +96,7 @@ src/kelvin.js   blackbody colour temperature to linear RGB
 src/presets.js  form, material and full-look presets, default state
 src/ui.js       lil-gui editor
 scripts/capture.mjs  headless smoke test and screenshots (Playwright)
+scripts/check-saves.mjs  checks that v1/v2 saves still load and v3 designs round-trip
 ```
 
 ## Known approximations
