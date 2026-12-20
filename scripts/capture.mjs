@@ -40,8 +40,10 @@ for ( const look of looks ) {
 
 	}, Number( process.env.SCALE || 1 ) );
 	await page.waitForTimeout( 2000 );
-	await page.waitForFunction( n => window.lucitela.pathTracer.samples >= n, samples, { timeout: 20 * 60e3, polling: 1000 } );
+	if ( process.env.HIDE_GUI ) await page.evaluate( () => window.lucitela.ui.hide() );
+	await page.waitForFunction( n => window.lucitela.pathTracer.samples >= n, samples, { timeout: 120 * 60e3, polling: 1000 } );
 	await page.screenshot( { path: `${ out }/${ slug }-pathtraced.png` } );
+	await page.evaluate( () => window.lucitela.ui.show() );
 	console.log( look, 'done', await page.evaluate( () => window.lucitela.pathTracer.samples ) );
 
 }
