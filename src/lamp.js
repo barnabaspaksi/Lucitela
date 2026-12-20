@@ -117,7 +117,7 @@ export function createLamp() {
 	// Only ribs on the camera-facing side of the skin qualify: ribs on the far wall or the
 	// opposite cap are behind two layers of skin and must not draw through the near one.
 	const ribsGhost = new Mesh( ribsMesh.geometry, new ShaderMaterial( {
-		uniforms: { color: { value: new Color( '#1a140e' ) }, opacity: { value: 0.5 } },
+		uniforms: { color: { value: new Color( '#1a140e' ) }, opacity: { value: 0.3 } },
 		vertexShader: /* glsl */`
 			attribute vec3 skinNormal;
 			varying vec3 vSkinNormal;
