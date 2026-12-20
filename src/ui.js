@@ -1,5 +1,6 @@
 import GUI from 'lil-gui';
 import { FORM_PRESETS, MATERIAL_PRESETS, LOOKS, STICK_MATERIALS, PH_FINISHES, defaultRibs, defaultWeave, defaultPH } from './presets.js';
+import { defaultOrbs, ORB_FINISHES, MAX_ORBS } from './orbs.js';
 import { tierCount, phLayout, tierSurface } from './ph.js';
 import { weaveOpenness, shadeSurface } from './structure.js';
 import { MAX_BULBS } from './lamp.js';
@@ -7,16 +8,24 @@ import { kelvinToLinearRGB } from './kelvin.js';
 
 const SINGLE = 'Single shade';
 const LAYERED = 'Layered reflectors (PH)';
+const CONSTELLATION = 'Orb constellation';
 const TIER_FACETS = { 'same as lamp': - 1, round: 0, ...Object.fromEntries( [ 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 ].map( n => [ `${ n }`, n ] ) ) };
 
-// Editor layout: one folder per area (Design, Mount, Light sources, Room, Render), each with
-// its everyday controls up front and a closed "Fine tuning" folder for the rest. `sync()`
-// hides what doesn't apply to the current lamp and greys out settings of features that are
-// switched off, so every visible, enabled control has an effect.
+// Editor layout: a horizontal bar for the everyday choices, a General panel for the
+// settings that shape the lamp, and a separate Fine tuning panel for the rest.
+// `sync()` hides what doesn't apply to the current lamp and greys out settings of
+// features that are switched off, so every visible, enabled control has an effect.
 export function buildGui( state, cb ) {
 
-	const gui = new GUI( { title: 'Lucitela · lampshade studio', width: 320 } );
-	const refresh = () => gui.controllersRecursive().forEach( c => c.updateDisplay() );
+	const bar = new GUI( { title: 'Lucitela', width: 920 } );
+	const general = new GUI( { title: 'General', width: 300 } );
+	const fineGui = new GUI( { title: 'Fine tuning', width: 300 } );
+	bar.domElement.classList.add( 'panel-bar' );
+	general.domElement.classList.add( 'panel-general' );
+	fineGui.domElement.classList.add( 'panel-fine' );
+
+	const panels = [ bar, general, fineGui ];
+	const refresh = () => panels.forEach( p => p.controllersRecursive().forEach( c => c.updateDisplay() ) );
 	const change = () => {
 
 		sync();
@@ -24,11 +33,8 @@ export function buildGui( state, cb ) {
 
 	};
 
-	const fine = folder => folder.addFolder( 'Fine tuning' ).close();
-
-	// ---- Design ----
-	const fd = gui.addFolder( 'Design' );
-	fd.add( state, 'look', Object.keys( LOOKS ) ).name( 'design preset' ).onChange( name => {
+	// ---- Horizontal bar: preset, lamp type, mount, render ----
+	bar.add( state, 'look', Object.keys( LOOKS ) ).name( 'design preset' ).onChange( name => {
 
 		applyLook( LOOKS[ name ] );
 		rebuildBulbFolders();
@@ -43,19 +49,28 @@ export function buildGui( state, cb ) {
 	const kind = {
 		get type() {
 
-			return state.ph.enabled ? LAYERED : SINGLE;
+			return state.orbs.enabled ? CONSTELLATION : state.ph.enabled ? LAYERED : SINGLE;
 
 		},
 		set type( v ) {
 
+			state.orbs.enabled = v === CONSTELLATION;
 			state.ph.enabled = v === LAYERED;
+			if ( v === CONSTELLATION ) state.mount.type = 'pendant';
 
 		},
 	};
-	fd.add( kind, 'type', [ SINGLE, LAYERED ] ).name( 'lamp type' ).onChange( change );
+	bar.add( kind, 'type', [ SINGLE, LAYERED, CONSTELLATION ] ).name( 'lamp type' ).onChange( change );
+	bar.add( state.mount, 'type', [ 'floor', 'pendant' ] ).name( 'mount' ).onChange( change );
+	bar.add( state.render, 'mode', [ 'Preview', 'Path traced' ] ).name( 'render' ).onChange( () => {
 
-	// Single shade: shape
-	const fShape = fd.addFolder( 'Shape' );
+		sync();
+		cb.onModeChange();
+
+	} );
+
+	// ---- General: single shade shape ----
+	const fShape = general.addFolder( 'Shape' );
 	fShape.add( state.shade, 'form', Object.keys( FORM_PRESETS ) ).name( 'profile preset' ).onChange( name => {
 
 		Object.assign( state.shade, FORM_PRESETS[ name ] );
@@ -64,19 +79,21 @@ export function buildGui( state, cb ) {
 
 	} );
 	fShape.add( state.shade, 'height', 0.1, 0.7, 0.005 ).name( 'height (m)' ).onChange( change );
-	fShape.add( state.shade, 'topRadius', 0.03, 0.4, 0.005 ).name( 'top radius (m)' ).onChange( change );
-	fShape.add( state.shade, 'bottomRadius', 0.03, 0.4, 0.005 ).name( 'bottom radius (m)' ).onChange( change );
-	fShape.add( state.shade, 'bulge', - 0.1, 0.25, 0.005 ).name( 'bulge (m)' ).onChange( change );
+	fShape.add( state.shade, 'topRadius', 0.03, 0.4, 0.005 ).name( 'top opening (m)' ).onChange( change );
+	fShape.add( state.shade, 'bottomRadius', 0.03, 0.4, 0.005 ).name( 'bottom opening (m)' ).onChange( change );
+	fShape.add( state.shade, 'bulge', - 0.1, 0.25, 0.005 ).name( 'slope / bulge (m)' ).onChange( change );
+	fShape.add( state.shade, 'lobes', 0, 16, 1 ).name( 'pattypan bumps' ).onChange( change );
+	const cLobeDepth = fShape.add( state.shade, 'lobeDepth', 0, 0.28, 0.005 ).name( 'bump size' ).onChange( change );
 	fShape.add( state.shade, 'sides', 0, 12, 1 ).name( 'facets (0 = round)' ).onChange( change );
-	const fShapeFine = fine( fShape );
+
+	const fShapeFine = fineGui.addFolder( 'Shape' );
 	fShapeFine.add( state.shade, 'curve', 0.2, 4, 0.01 ).name( 'profile curve' ).onChange( change );
 	fShapeFine.add( state.shade, 'pleats', 0, 80, 1 ).onChange( change );
 	const cPleatDepth = fShapeFine.add( state.shade, 'pleatDepth', 0, 0.15, 0.002 ).name( 'pleat depth' ).onChange( change );
 	fShapeFine.add( state.shade, 'thickness', 0.3, 8, 0.1 ).name( 'wall thickness (mm)' ).onChange( change );
 
-	// Layered reflectors: shape. Same vocabulary as the single shade; each tier can be
-	// fine-tuned like a shade of its own.
-	const fTiers = fd.addFolder( 'Shape' );
+	// ---- General: PH shape ----
+	const fTiers = general.addFolder( 'Shape' );
 	fTiers.add( state.ph, 'tiers', 1, 5, 1 ).name( 'tiers' ).onChange( () => {
 
 		rebuildTierFolders();
@@ -89,12 +106,36 @@ export function buildGui( state, cb ) {
 	fTiers.add( state.ph, 'curvature', 0.6, 4, 0.01 ).name( 'profile curve (1 = cone)' ).onChange( change );
 	const cSpacing = fTiers.add( state.ph, 'spacing', 0, 0.15, 0.001 ).name( 'tier spacing (m)' ).onChange( change );
 	fTiers.add( state.ph, 'sides', 0, 12, 1 ).name( 'facets (0 = round)' ).onChange( change );
-	const fTiersFine = fine( fTiers );
+
+	const fTiersFine = fineGui.addFolder( 'Shape' );
 	const cOpening = fTiersFine.add( state.ph, 'opening', 0.2, 0.8, 0.01 ).name( 'inner opening ratio' ).onChange( change );
 	fTiersFine.add( state.ph, 'thickness', 0.5, 5, 0.1 ).name( 'wall thickness (mm)' ).onChange( change );
 
-	// Single shade: material
-	const fMat = fd.addFolder( 'Material' );
+	// ---- General: constellation ----
+	const fOrbs = general.addFolder( 'Constellation' );
+	fOrbs.add( state.orbs, 'branches', 2, 4, 1 ).name( 'branches per split' ).onChange( change );
+	fOrbs.add( state.orbs, 'levels', 1, 3, 1 ).name( 'branching levels' ).onChange( change );
+	fOrbs.add( state.orbs, 'count', 1, MAX_ORBS, 1 ).name( 'orbs' ).onChange( change );
+	fOrbs.add( state.orbs, 'size', 0.03, 0.12, 0.002 ).name( 'orb radius (m)' ).onChange( change );
+	fOrbs.add( state.orbs, 'stretch', 0.7, 1.8, 0.01 ).name( 'ellipsoid stretch' ).onChange( change );
+	fOrbs.add( state.orbs, 'preset', Object.keys( ORB_FINISHES ) ).name( 'orb material' ).onChange( name => {
+
+		Object.assign( state.orbs, ORB_FINISHES[ name ] );
+		refresh();
+		change();
+
+	} );
+	fOrbs.addColor( state.orbs, 'color' ).name( 'orb colour' ).onChange( change );
+
+	const fOrbsFine = fineGui.addFolder( 'Constellation' );
+	fOrbsFine.add( state.orbs, 'spread', 12, 70, 1 ).name( 'branch spread (°)' ).onChange( change );
+	fOrbsFine.add( state.orbs, 'length', 0.08, 0.4, 0.005 ).name( 'arm length (m)' ).onChange( change );
+	fOrbsFine.add( state.orbs, 'roughness', 0, 1, 0.01 ).name( 'orb roughness' ).onChange( change );
+	fOrbsFine.add( state.orbs, 'metalness', 0, 1, 0.01 ).name( 'orb metalness' ).onChange( change );
+	fOrbsFine.add( state.orbs, 'translucency', 0, 1, 0.01 ).name( 'orb translucency' ).onChange( change );
+
+	// ---- General: single shade material ----
+	const fMat = general.addFolder( 'Material' );
 	fMat.add( state.shade, 'skin' ).name( 'shade skin (fabric / glass)' ).onChange( change );
 	const matCtrls = [
 		fMat.add( state.material, 'preset', Object.keys( MATERIAL_PRESETS ) ).name( 'material' ).onChange( name => {
@@ -107,7 +148,7 @@ export function buildGui( state, cb ) {
 		fMat.addColor( state.material, 'color' ).name( 'colour' ).onChange( change ),
 		fMat.add( state.material, 'translucency', 0, 1, 0.01 ).onChange( change ),
 	];
-	const fMatFine = fine( fMat );
+	const fMatFine = fineGui.addFolder( 'Material' );
 	matCtrls.push(
 		fMatFine.add( state.material, 'absorption', 0, 1, 0.01 ).name( 'density / absorption' ).onChange( change ),
 		fMatFine.add( state.material, 'roughness', 0, 1, 0.01 ).name( 'roughness (diffusion)' ).onChange( change ),
@@ -121,8 +162,8 @@ export function buildGui( state, cb ) {
 	const cLining = fLining.add( state.lining, 'enabled' ).name( 'opaque lining' ).onChange( change );
 	const liningCtrls = [
 		fLining.addColor( state.lining, 'color' ).name( 'colour' ).onChange( change ),
-		fLining.add( state.lining, 'metalness', 0, 1, 0.01 ).onChange( change ),
-		fLining.add( state.lining, 'roughness', 0, 1, 0.01 ).onChange( change ),
+		fLining.add( state.lining, 'metalness', 0, 1 ).onChange( change ),
+		fLining.add( state.lining, 'roughness', 0, 1 ).onChange( change ),
 	];
 
 	const fPerf = fMat.addFolder( 'Perforation' ).close();
@@ -135,7 +176,6 @@ export function buildGui( state, cb ) {
 		fPerf.add( state.perforation, 'margin', 0, 0.3, 0.01 ).name( 'solid margin' ).onChange( change ),
 	];
 
-	// Layered reflectors: material
 	const finishControls = ( folder, target, fineFolder = folder ) => {
 
 		folder.add( target, 'preset', Object.keys( PH_FINISHES ) ).name( 'material' ).onChange( name => {
@@ -152,7 +192,7 @@ export function buildGui( state, cb ) {
 
 	};
 
-	const fFinish = fd.addFolder( 'Material' );
+	const fFinish = general.addFolder( 'Material' );
 	fFinish.add( state.ph, 'finish', Object.keys( PH_FINISHES ) ).name( 'material · all tiers' ).onChange( name => {
 
 		state.ph.list.forEach( t => Object.assign( t, PH_FINISHES[ name ], { preset: name } ) );
@@ -162,9 +202,7 @@ export function buildGui( state, cb ) {
 	} );
 	const cWhite = fFinish.add( state.ph, 'whiteUndersides' ).name( 'matte white undersides' ).onChange( change );
 
-	// Glare shield (the dish under the bulb) and the reflector cone above it get their own
-	// folder so they're one click away; each part's switch heads its own controls.
-	const fGlare = fd.addFolder( 'Glare shield & cone' ).close();
+	const fGlare = general.addFolder( 'Glare shield & cone' ).close();
 	const partControls = ( target, title, label, rows ) => {
 
 		fGlare.add( target, 'enabled' ).name( title ).onChange( change );
@@ -192,7 +230,7 @@ export function buildGui( state, cb ) {
 		[ 'diameter', 0.05, 0.3, 0.005, 'cone diameter (m)' ],
 		[ 'height', 0.01, 0.12, 0.001, 'cone height (m)' ],
 	] );
-	const fGlareFine = fine( fGlare );
+	const fGlareFine = fineGui.addFolder( 'Glare shield & cone' );
 	for ( const [ target, title, ctrls ] of [ [ state.ph.shield, 'Glare shield', shieldCtrls ], [ state.ph.cone, 'Reflector cone', coneCtrls ] ] ) {
 
 		const f = fGlareFine.addFolder( title );
@@ -204,7 +242,6 @@ export function buildGui( state, cb ) {
 
 	}
 
-	// Per-tier overrides live in the shape's fine tuning: each tier like its own shade.
 	let tierFolders = [];
 	function rebuildTierFolders() {
 
@@ -228,7 +265,6 @@ export function buildGui( state, cb ) {
 
 	rebuildTierFolders();
 
-	// Stick structures: work on a single shade (skin or bare frame) and on PH tiers.
 	const stickMaterial = ( folder, target ) => folder.add( target, 'preset', Object.keys( STICK_MATERIALS ) ).name( 'material' ).onChange( name => {
 
 		Object.assign( target, STICK_MATERIALS[ name ] );
@@ -243,14 +279,14 @@ export function buildGui( state, cb ) {
 		folder.add( target, 'translucency', 0, 1, 0.01 ).onChange( change ),
 	];
 
-	const fribs = fd.addFolder( 'Ribs & rings' ).close();
+	const fribs = general.addFolder( 'Ribs & rings' ).close();
 	fribs.add( state.ribs, 'enabled' ).name( 'ribs' ).onChange( change );
 	const ribCtrls = [
 		fribs.add( state.ribs, 'count', 0, 64, 1 ).name( 'meridional ribs' ).onChange( change ),
 		fribs.add( state.ribs, 'rings', 0, 30, 1 ).onChange( change ),
 		stickMaterial( fribs, state.ribs ),
 	];
-	const fribsFine = fine( fribs );
+	const fribsFine = fineGui.addFolder( 'Ribs & rings' );
 	ribCtrls.push(
 		fribsFine.add( state.ribs, 'twist', - 360, 360, 1 ).name( 'twist (°)' ).onChange( change ),
 		fribsFine.add( state.ribs, 'width', 0.5, 20, 0.1 ).name( 'rib width (mm)' ).onChange( change ),
@@ -261,7 +297,7 @@ export function buildGui( state, cb ) {
 	const cPlacement = fribsFine.add( state.ribs, 'placement', [ 'inside', 'outside' ] ).name( 'against skin' ).onChange( change );
 	ribCtrls.push( ...stickFinish( fribsFine, state.ribs ) );
 
-	const fweave = fd.addFolder( 'Basket weave' ).close();
+	const fweave = general.addFolder( 'Basket weave' ).close();
 	fweave.add( state.weave, 'enabled' ).name( 'weave' ).onChange( change );
 	const openness = { get value() {
 
@@ -274,7 +310,7 @@ export function buildGui( state, cb ) {
 		stickMaterial( fweave, state.weave ),
 	];
 	const cOpenness = fweave.add( openness, 'value' ).name( 'openness' ).disable().listen();
-	const fweaveFine = fine( fweave );
+	const fweaveFine = fineGui.addFolder( 'Basket weave' );
 	weaveCtrls.push(
 		fweaveFine.add( state.weave, 'width', 1, 40, 0.5 ).name( 'strand width (mm)' ).onChange( change ),
 		fweaveFine.add( state.weave, 'thickness', 0.5, 8, 0.1 ).name( 'strand thickness (mm)' ).onChange( change ),
@@ -283,23 +319,20 @@ export function buildGui( state, cb ) {
 		...stickFinish( fweaveFine, state.weave ),
 	);
 
-	// ---- Mount ----
-	const fmt = gui.addFolder( 'Mount' ).close();
-	fmt.add( state.mount, 'type', [ 'floor', 'pendant' ] ).name( 'mount type' ).onChange( change );
+	const fmt = general.addFolder( 'Mount' );
 	const cFloorHeight = fmt.add( state.shade, 'mount', 0.6, 1.6, 0.01 ).name( 'lamp height (m)' ).onChange( change );
 	const pendantCtrls = [
 		fmt.add( state.mount, 'drop', 0.15, 1.9, 0.01 ).name( 'drop from ceiling (m)' ).onChange( change ),
 		fmt.add( state.mount, 'suspension', [ 'cord', 'rod' ] ).onChange( change ),
 	];
-	const fmtFine = fine( fmt );
+	const fmtFine = fineGui.addFolder( 'Mount' );
 	pendantCtrls.push(
 		fmtFine.add( state.mount, 'canopy', 0.05, 0.3, 0.005 ).name( 'canopy diameter (m)' ).onChange( change ),
 	);
 	const cCord = fmtFine.addColor( state.mount, 'cordColor' ).name( 'cord colour' ).onChange( change );
 
-	// ---- Light sources ----
-	const fb = gui.addFolder( 'Light sources' ).close();
-	fb.add( state.bulbs, 'count', 1, MAX_BULBS, 1 ).name( 'bulbs' ).onChange( () => {
+	const fb = general.addFolder( 'Light sources' );
+	const cBulbCount = fb.add( state.bulbs, 'count', 1, MAX_BULBS, 1 ).name( 'bulbs' ).onChange( () => {
 
 		rebuildBulbFolders();
 		change();
@@ -323,8 +356,8 @@ export function buildGui( state, cb ) {
 		change();
 
 	} );
-	const fbFine = fine( fb );
-	fbFine.add( state.bulbs, 'height', 0, 1, 0.01 ).name( 'height in lamp' ).onChange( change );
+	const fbFine = fineGui.addFolder( 'Light sources' );
+	const cBulbHeight = fbFine.add( state.bulbs, 'height', 0, 1, 0.01 ).name( 'height in lamp' ).onChange( change );
 	fbFine.add( state.bulbs, 'size', 0.005, 0.06, 0.001 ).name( 'bulb radius (m)' ).onChange( change );
 	const multiBulbCtrls = [
 		fbFine.add( state.bulbs, 'ringRadius', 0, 0.25, 0.005 ).name( 'ring radius (m)' ).onChange( change ),
@@ -361,25 +394,17 @@ export function buildGui( state, cb ) {
 	rebuildBulbFolders();
 	updateSwatch();
 
-	// ---- Room ----
-	const fo = gui.addFolder( 'Room' ).close();
+	const fo = general.addFolder( 'Room' ).close();
 	fo.addColor( state.room, 'wallColor' ).name( 'wall colour' ).onChange( change );
 	fo.addColor( state.room, 'floorTone' ).name( 'floor wood tone' ).onChange( change );
-	const foFine = fine( fo );
+	const foFine = fineGui.addFolder( 'Room' );
 	foFine.add( state.room, 'windowNits', 0, 40, 0.1 ).name( 'dusk window (nits)' ).onChange( change );
 	foFine.add( state.room, 'windowKelvin', 4000, 15000, 100 ).name( 'window colour temp (K)' ).onChange( change );
 
-	// ---- Render ----
-	const fr = gui.addFolder( 'Render' ).close();
-	fr.add( state.render, 'mode', [ 'Preview', 'Path traced' ] ).name( 'mode' ).onChange( () => {
-
-		sync();
-		cb.onModeChange();
-
-	} );
+	const fr = general.addFolder( 'Render' );
 	fr.add( state.render, 'exposure', 0.05, 4, 0.01 ).onChange( change );
 	fr.add( { snapshot: cb.onSnapshot }, 'snapshot' ).name( 'save image (PNG)' );
-	const frFine = fine( fr );
+	const frFine = fineGui.addFolder( 'Render' );
 	frFine.add( state.render, 'toneMapping', [ 'AgX', 'Neutral', 'ACES' ] ).name( 'tone mapping' ).onChange( change );
 	frFine.add( state.render, 'whiteBalance', 2000, 6500, 50 ).name( 'white balance (K)' ).onChange( change );
 	const ptCtrls = [
@@ -388,8 +413,7 @@ export function buildGui( state, cb ) {
 		frFine.add( state.render, 'maxSamples', 50, 5000, 50 ).name( 'max samples' ),
 	];
 
-	// ---- Save & load ----
-	const fs = gui.addFolder( 'Save & load' ).close();
+	const fs = general.addFolder( 'Save & load' ).close();
 	const input = document.createElement( 'input' );
 	input.type = 'file';
 	input.accept = 'application/json';
@@ -422,6 +446,9 @@ export function buildGui( state, cb ) {
 			list: state.ph.list,
 		} );
 		( look.ph?.list ?? ph.list ).forEach( ( t, i ) => Object.assign( state.ph.list[ i ], t ) );
+		const orbs = defaultOrbs();
+		Object.assign( state.orbs, orbs, look.orbs );
+		if ( look.orbs?.preset ) Object.assign( state.orbs, ORB_FINISHES[ look.orbs.preset ], { preset: look.orbs.preset } );
 		if ( look.mount ) Object.assign( state.mount, look.mount );
 		const { kelvin, lumens, ...rest } = look.bulbs;
 		Object.assign( state.bulbs, rest, { kelvin, lumens } );
@@ -429,19 +456,29 @@ export function buildGui( state, cb ) {
 
 	}
 
-	// Shows what applies to the current lamp and greys out settings of switched-off features.
 	function sync() {
 
-		const ph = state.ph.enabled;
+		const orbs = state.orbs.enabled;
+		const ph = state.ph.enabled && ! orbs;
 		const skin = state.shade.skin !== false;
-		const pendant = state.mount.type === 'pendant';
+		const pendant = state.mount.type === 'pendant' || orbs;
 		const multiTier = tierCount( state.ph ) > 1;
 
-		fShape.show( ! ph );
-		fMat.show( ! ph );
+		fShape.show( ! ph && ! orbs );
+		fShapeFine.show( ! ph && ! orbs );
+		fMat.show( ! ph && ! orbs );
+		fMatFine.show( ! ph && ! orbs );
 		fTiers.show( ph );
+		fTiersFine.show( ph );
 		fFinish.show( ph );
+		fOrbs.show( orbs );
+		fOrbsFine.show( orbs );
+		fribs.show( ! orbs );
+		fribsFine.show( ! orbs );
+		fweave.show( ! orbs );
+		fweaveFine.show( ! orbs );
 
+		cLobeDepth.enable( state.shade.lobes > 0 );
 		cPleatDepth.enable( state.shade.pleats > 0 );
 		matCtrls.forEach( c => c.enable( skin ) );
 		cThreads.enable( skin && state.material.weave > 0 );
@@ -457,11 +494,11 @@ export function buildGui( state, cb ) {
 		const opaque = [ ...state.ph.list.slice( 0, tierCount( state.ph ) ), state.ph.shield ].some( t => t.translucency === 0 );
 		cWhite.enable( opaque );
 		fGlare.show( ph );
+		fGlareFine.show( ph );
 		shieldCtrls.forEach( c => c.enable( state.ph.shield.enabled ) );
 		coneCtrls.forEach( c => c.enable( state.ph.cone.enabled ) );
 
 		ribCtrls.forEach( c => c.enable( state.ribs.enabled ) );
-		// Without a skin (bare frame) there is nothing for ribs to sit inside or outside of.
 		cPlacement.enable( state.ribs.enabled && ( ph || skin ) );
 		weaveCtrls.forEach( c => c.enable( state.weave.enabled ) );
 		cOpenness.show( state.weave.enabled );
@@ -471,14 +508,42 @@ export function buildGui( state, cb ) {
 		cCord.show( pendant );
 		cCord.name( state.mount.suspension === 'rod' ? 'canopy colour' : 'cord & canopy colour' );
 
-		multiBulbCtrls.forEach( c => c.enable( state.bulbs.count > 1 ) );
+		cBulbCount.show( ! orbs );
+		cBulbHeight.show( ! orbs );
+		multiBulbCtrls.forEach( c => {
+
+			c.show( ! orbs );
+			c.enable( state.bulbs.count > 1 );
+
+		} );
+		bulbFolders.forEach( f => f.show( ! orbs ) );
 		ptCtrls.forEach( c => c.enable( state.render.mode === 'Path traced' ) );
 
 	}
 
 	sync();
-	fd.open();
-	gui.sync = sync;
+	fShape.open();
+	fOrbs.open();
+
+	const gui = {
+		controllersRecursive: () => panels.flatMap( p => p.controllersRecursive() ),
+		hide() {
+
+			panels.forEach( p => p.hide() );
+
+		},
+		show() {
+
+			panels.forEach( p => p.show() );
+
+		},
+		get _hidden() {
+
+			return bar._hidden;
+
+		},
+		sync,
+	};
 	return gui;
 
 }

@@ -14,6 +14,14 @@ export function shadeRadius( p, t, theta ) {
 
 	}
 
+	// Pattypan lobes: equal bumps around the shade, strongest at mid-height and fading
+	// out at the openings so the top and bottom rims stay circular.
+	if ( p.lobes > 0 && p.lobeDepth > 0 ) {
+
+		r *= 1 + p.lobeDepth * Math.sin( Math.PI * t ) * Math.cos( p.lobes * theta );
+
+	}
+
 	return Math.max( r, 0.01 );
 
 }
@@ -49,7 +57,7 @@ export function profileNormal( p, t, theta ) {
 export function shadeMeanRadius( p ) {
 
 	let sum = 0;
-	for ( let i = 0; i <= 8; i ++ ) sum += shadeRadius( { ...p, pleatDepth: 0 }, i / 8, 0 );
+	for ( let i = 0; i <= 8; i ++ ) sum += shadeRadius( { ...p, pleatDepth: 0, lobeDepth: 0 }, i / 8, 0 );
 	return sum / 9;
 
 }
@@ -61,13 +69,14 @@ export function shadeMeanRadius( p ) {
 export function buildShadeGeometry( p ) {
 
 	const faceted = p.sides >= 3;
-	const pleated = p.pleats > 0 && p.pleatDepth > 0;
-	// Unpleated facets are flat between corners. Pleats ride on those faces, so the mesh
-	// needs samples around the polygon as well, matching the surface the ribs follow.
+	const pleated = ( p.pleats > 0 && p.pleatDepth > 0 ) || ( p.lobes > 0 && p.lobeDepth > 0 );
+	const waves = Math.max( p.pleats || 0, p.lobes || 0 );
+	// Unpleated facets are flat between corners. Pleats and pattypan lobes ride on those
+	// faces, so the mesh needs samples around the polygon as well.
 	const ns = faceted
-		? ( pleated ? Math.max( p.sides * 24, p.pleats * 8 ) : p.sides )
-		: Math.max( 128, p.pleats * 12 );
-	const nt = Math.max( 48, Math.round( 48 * ( p.bulge !== 0 || p.curve !== 1 ? 1.5 : 1 ) ) );
+		? ( pleated ? Math.max( p.sides * 24, waves * 8 ) : p.sides )
+		: Math.max( 128, waves * 12 );
+	const nt = Math.max( 48, Math.round( 48 * ( p.bulge !== 0 || p.curve !== 1 || ( p.lobes > 0 && p.lobeDepth > 0 ) ? 1.5 : 1 ) ) );
 	const thick = p.thickness / 1000;
 
 	const pos = [], uv = [], idx = [];

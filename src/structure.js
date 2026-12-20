@@ -8,7 +8,7 @@ export { surfaceRadius };
 // length, the mean radius and how finely to sample a ring.
 function pleatSection( shade ) {
 
-	const smooth = { ...shade, pleatDepth: 0 };
+	const smooth = { ...shade, pleatDepth: 0, lobeDepth: 0 };
 	return {
 		height: shade.height,
 		radius: ( t, theta ) => surfaceRadius( shade, t, theta ),
@@ -19,12 +19,13 @@ function pleatSection( shade ) {
 
 export function shadeSurface( shade ) {
 
-	const pleated = shade.pleats > 0 && shade.pleatDepth > 0;
+	const pleated = ( shade.pleats > 0 && shade.pleatDepth > 0 ) || ( shade.lobes > 0 && shade.lobeDepth > 0 );
+	const waves = Math.max( shade.pleats || 0, shade.lobes || 0 );
 	return {
 		thickness: shade.thickness / 1000,
 		length: shade.height,
 		meanRadius: shadeMeanRadius( shade ),
-		ringSegments: shade.sides >= 3 ? shade.sides * 24 : Math.max( 160, shade.pleats * 8 ),
+		ringSegments: shade.sides >= 3 ? shade.sides * 24 : Math.max( 160, waves * 8 ),
 		point( t, theta, target = new Vector3() ) {
 
 			const r = surfaceRadius( shade, t, theta );
@@ -34,7 +35,7 @@ export function shadeSurface( shade ) {
 		// Pleats make the cross-section concave in places (see clearSection); structures are
 		// placed from the unpleated surface and then pushed clear of the pleats.
 		section: pleated ? pleatSection( shade ) : null,
-		smooth: pleated ? shadeSurface( { ...shade, pleatDepth: 0 } ) : null,
+		smooth: pleated ? shadeSurface( { ...shade, pleatDepth: 0, lobeDepth: 0 } ) : null,
 	};
 
 }
@@ -425,7 +426,7 @@ export function spiderPath( shade, hubY, theta, rodRadius, steps = 48 ) {
 
 	};
 
-	const section = shade.pleats > 0 && shade.pleatDepth > 0 ? pleatSection( shade ) : null;
+	const section = ( shade.pleats > 0 && shade.pleatDepth > 0 ) || ( shade.lobes > 0 && shade.lobeDepth > 0 ) ? pleatSection( shade ) : null;
 	const topY = H - 0.006;
 	const end = Math.max( 0, limit( topY ) );
 	const out = [];

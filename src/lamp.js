@@ -9,8 +9,10 @@ import { buildRibsGeometry, buildWeaveGeometry, drawStructureShadowMask, shadeSu
 import { CanvasTexture, NoColorSpace, BufferGeometry, BufferAttribute, ShaderMaterial, GreaterDepth, SpotLight } from 'three';
 import { phLayout, tierProfile, shieldProfile, revolveShell, phCoverage, tierCount, tierSurface, facetFactor, MAX_TIERS } from './ph.js';
 import { ROOM } from './room.js';
+import { constellationLayout, MAX_ORBS } from './orbs.js';
 
 export const MAX_BULBS = 6;
+export { MAX_ORBS };
 const _c = new Color();
 
 // One geometry per material group, sharing the vertex attributes.
@@ -189,11 +191,51 @@ export function createLamp() {
 
 	}
 
+	// Orb constellation: a branching rod skeleton with a frosted globe on each lit tip.
+	// Each globe holds a small bulb; the globe itself is a transmissive shell, so light
+	// leaves through the glass in both render modes. Path-traced bulbs stay non-emissive
+	// (tiny emissive surfaces firefly); preview globes get a faint glow.
+	const orbGroup = new Group();
+	group.add( orbGroup );
+	const orbRods = new Mesh( new BufferGeometry(), metal );
+	orbRods.castShadow = true;
+	orbGroup.add( orbRods );
+	const orbGeo = new SphereGeometry( 1, 32, 20 );
+	const orbs = [];
+	for ( let i = 0; i < MAX_ORBS; i ++ ) {
+
+		const glass = new Mesh( orbGeo, new MeshPhysicalMaterial( {
+			color: '#f4f1ea', roughness: 0.42, transmission: 0.82, ior: 1.5, thickness: 0.08, side: DoubleSide,
+		} ) );
+		glass.castShadow = false;
+		const bulb = new Mesh( bulbGeo, new MeshPhysicalMaterial( {
+			color: '#fff', roughness: 0.25, transmission: 1, ior: 1.5, emissive: '#fff', emissiveIntensity: 1,
+		} ) );
+		bulb.castShadow = false;
+		const light = new PointLight( '#fff', 1, 0, 2 );
+		light.castShadow = true;
+		light.shadow.mapSize.set( 512, 512 );
+		light.shadow.camera.near = 0.02;
+		light.shadow.camera.far = 12;
+		light.shadow.bias = - 0.0008;
+		const hemis = [ 1, - 1 ].map( dir => {
+
+			const spot = new PhysicalSpotLight( '#fff', 1, 0, Math.PI / 2, 0.02, 2 );
+			spot.userData.dir = dir;
+			orbGroup.add( spot, spot.target );
+			return spot;
+
+		} );
+		orbGroup.add( glass, bulb, light );
+		orbs.push( { glass, bulb, light, hemis } );
+
+	}
+
 	group.traverse( o => {
 
 		if ( o.isMesh ) {
 
-			o.castShadow = ! bulbs.some( b => b.glass === o );
+			o.castShadow = ! bulbs.some( b => b.glass === o ) && ! orbs.some( x => x.glass === o || x.bulb === o );
 			o.receiveShadow = true;
 
 		}
@@ -247,7 +289,7 @@ export function createLamp() {
 
 	}
 
-	let lastGeomKey = '', lastPerfKey = '', lastRibsKey = '', lastWeaveKey = '', lastMaskKey = '', lastPHKey = '', lastPlaceKey = '', lastSpiderKey = '';
+	let lastGeomKey = '', lastPerfKey = '', lastRibsKey = '', lastWeaveKey = '', lastMaskKey = '', lastPHKey = '', lastPlaceKey = '', lastSpiderKey = '', lastOrbKey = '';
 
 	function setVisible( obj, v, changes ) {
 
@@ -315,15 +357,17 @@ export function createLamp() {
 	function update( state, mode ) {
 
 		const s = state.shade, m = state.material, ln = state.lining, pf = state.perforation, bs = state.bulbs;
-		const ph = state.ph, mt = state.mount;
+		const ph = state.ph, mt = state.mount, ob = state.orbs;
 		const changes = { geometry: false, materials: true, lights: true };
 		const thick = s.thickness / 1000;
-		const isPH = ph.enabled;
-		const pendant = mt.type === 'pendant';
+		const isOrbs = !! ob?.enabled;
+		const isPH = ph.enabled && ! isOrbs;
+		const pendant = mt.type === 'pendant' || isOrbs;
 		const layout = isPH ? phLayout( ph, bs, ! pendant ) : null;
+		const orbLayout = isOrbs ? constellationLayout( ob ) : null;
 		// Body frame: y of the body's lowest point. Floor lamps stand it at `mount`;
 		// pendants hang its top `drop` below the ceiling.
-		const bodyH = isPH ? layout.height : s.height;
+		const bodyH = isOrbs ? orbLayout.height : isPH ? layout.height : s.height;
 		const bodyY = pendant ? Math.max( 0.3, ROOM.height - mt.drop - bodyH ) : s.mount;
 
 		const geomKey = JSON.stringify( s );
@@ -337,7 +381,7 @@ export function createLamp() {
 
 		shade.position.y = bodyY;
 		const skin = s.skin !== false;
-		setVisible( shade, skin && ! isPH, changes );
+		setVisible( shade, skin && ! isPH && ! isOrbs, changes );
 
 		// Ribs and weave, on the shade or on every PH tier (whose top faces act as the skin).
 		const rb = state.ribs, wv = state.weave;
@@ -366,12 +410,13 @@ export function createLamp() {
 
 		}
 
-		setVisible( ribsMesh, rb.enabled, changes );
-		setVisible( weaveMesh, wv.enabled, changes );
+		setVisible( ribsMesh, rb.enabled && ! isOrbs, changes );
+		setVisible( weaveMesh, wv.enabled && ! isOrbs, changes );
 		ribsMesh.position.y = weaveMesh.position.y = ribsGhost.position.y = bodyY;
 
 		// PH tiers
 		setVisible( phGroup, isPH, changes );
+		setVisible( orbGroup, isOrbs, changes );
 		if ( isPH ) {
 
 			const n = tierCount( ph );
@@ -440,6 +485,71 @@ export function createLamp() {
 		phGroup.position.y = bodyY;
 		applyStickMaterial( ribsMat, rb );
 		applyStickMaterial( weaveMat, wv );
+
+		if ( isOrbs ) {
+
+			const orbKey = JSON.stringify( [ ob.branches, ob.levels, ob.spread, ob.length, ob.count, ob.size, ob.stretch ] );
+			if ( orbKey !== lastOrbKey ) {
+
+				orbRods.geometry.dispose();
+				orbRods.geometry = buildTubesGeometry( orbLayout.rods.map( rod => {
+
+					const dir = rod.to.clone().sub( rod.from ).normalize();
+					const helper = Math.abs( dir.y ) < 0.9 ? new Vector3( 0, 1, 0 ) : new Vector3( 1, 0, 0 );
+					return { points: [ rod.from, rod.to ], side: new Vector3().crossVectors( dir, helper ).normalize() };
+
+				} ), 0.0032 );
+				lastOrbKey = orbKey;
+				changes.geometry = true;
+
+			}
+
+			orbGroup.position.y = bodyY + bodyH;
+			const bulbR = Math.min( bs.size, ob.size * 0.38 );
+			for ( let i = 0; i < MAX_ORBS; i ++ ) {
+
+				const o = orbs[ i ];
+				const pos = orbLayout.orbs[ i ];
+				const on = !! pos;
+				o.glass.visible = o.bulb.visible = on;
+				o.light.visible = on && mode === 'Preview';
+				o.hemis.forEach( h => ( h.visible = on && mode !== 'Preview' ) );
+				if ( ! on ) continue;
+
+				o.glass.position.copy( pos );
+				o.glass.scale.set( ob.size, ob.size * ob.stretch, ob.size );
+				o.bulb.position.copy( pos );
+				o.bulb.scale.setScalar( bulbR );
+				o.light.position.copy( pos );
+				for ( const h of o.hemis ) {
+
+					h.position.copy( pos );
+					h.target.position.set( pos.x, pos.y + h.userData.dir, pos.z );
+					h.radius = bulbR * 0.9;
+
+				}
+
+				const mat = o.glass.material;
+				mat.color.set( ob.color );
+				mat.roughness = ob.roughness;
+				mat.metalness = ob.metalness;
+				mat.transmission = ob.translucency;
+				mat.thickness = ob.size * 1.4;
+				mat.attenuationColor.set( ob.color );
+				mat.attenuationDistance = ob.translucency > 0 ? ob.size * ( ob.preset === 'Frosted black' ? 0.7 : 2.2 ) : Infinity;
+
+			}
+
+		} else {
+
+			for ( const o of orbs ) {
+
+				o.glass.visible = o.bulb.visible = o.light.visible = false;
+				o.hemis.forEach( h => ( h.visible = false ) );
+
+			}
+
+		}
 
 		// Perforation
 		const perfKey = JSON.stringify( [ pf, s.height, s.topRadius, s.bottomRadius, s.bulge, s.curve ] );
@@ -511,7 +621,7 @@ export function createLamp() {
 		}
 
 		// Bulbs
-		const n = bs.count;
+		const n = isOrbs ? 0 : bs.count;
 		const bulbCenterY = bodyY + ( isPH ? layout.bulbY : s.height * bs.height );
 		// Floor lamps hold the socket under the bulb; pendants hang the bulb below it.
 		const up = pendant ? 1 : - 1;
@@ -582,6 +692,7 @@ export function createLamp() {
 
 		setVisible( base, ! pendant, changes );
 		setVisible( pole, ! pendant, changes );
+		setVisible( hub, ! isOrbs, changes );
 		pole.position.y = ( 0.028 + hubY ) / 2;
 		pole.scale.y = hubY - 0.028;
 		hub.position.y = hubY;
@@ -599,7 +710,7 @@ export function createLamp() {
 			cord.material = rodMount ? metal : cordMat;
 			canopy.scale.set( mt.canopy / 2, 0.03, mt.canopy / 2 );
 			canopy.position.y = ROOM.height - 0.015;
-			const capTop = isPH ? bodyY + layout.tiers[ 0 ].yTop + 0.035 - phThick : hubY;
+			const capTop = isOrbs ? bodyY + bodyH : isPH ? bodyY + layout.tiers[ 0 ].yTop + 0.035 - phThick : hubY;
 			const r = rodMount ? 0.006 : 0.0025;
 			placeRod( cord, new Vector3( 0, ROOM.height - 0.03, 0 ), new Vector3( 0, capTop, 0 ) );
 			cord.scale.x = cord.scale.z = r;
@@ -608,13 +719,13 @@ export function createLamp() {
 		}
 
 		// Spider: three rods from the hub to the top rim.
-		setVisible( spider, ! isPH, changes );
+		setVisible( spider, ! isPH && ! isOrbs, changes );
 		spider.position.y = bodyY;
-		const spiderKey = isPH ? 'off' : JSON.stringify( [ s, hubY - bodyY ] );
+		const spiderKey = isPH || isOrbs ? 'off' : JSON.stringify( [ s, hubY - bodyY ] );
 		if ( spiderKey !== lastSpiderKey ) {
 
 			spider.geometry.dispose();
-			spider.geometry = isPH ? new BufferGeometry() : buildTubesGeometry( [ 0, 1, 2 ].map( k => {
+			spider.geometry = isPH || isOrbs ? new BufferGeometry() : buildTubesGeometry( [ 0, 1, 2 ].map( k => {
 
 				const a = k * Math.PI * 2 / 3 + Math.PI / 4 + Math.PI / 3;
 				return { points: spiderPath( s, hubY - bodyY, a, 0.0035 ), side: new Vector3( - Math.sin( a ), 0, Math.cos( a ) ) };
@@ -626,7 +737,7 @@ export function createLamp() {
 		}
 
 		// Moving meshes invalidates the path tracer's BVH, not just its materials.
-		const placeKey = JSON.stringify( [ bodyY, mt, bs.count, bs.ringRadius, bs.height, bs.stagger, bs.size ] );
+		const placeKey = JSON.stringify( [ bodyY, mt, bs.count, bs.ringRadius, bs.height, bs.stagger, bs.size, isOrbs, ob ] );
 		if ( placeKey !== lastPlaceKey ) {
 
 			lastPlaceKey = placeKey;
@@ -675,6 +786,37 @@ export function createLamp() {
 
 		}
 
+		if ( isOrbs ) {
+
+			const lit = orbLayout.orbs.length;
+			const color = lightColor( bs.kelvin, state.render.whiteBalance, _c );
+			const candela = bs.lumens / ( 4 * Math.PI );
+			totalCd = candela * lit;
+			avgColor.copy( color );
+			changes.escape = 1;
+			for ( let i = 0; i < lit; i ++ ) {
+
+				const o = orbs[ i ];
+				o.light.color.copy( color );
+				o.light.intensity = candela;
+				for ( const h of o.hemis ) {
+
+					h.color.copy( color );
+					h.intensity = candela;
+
+				}
+
+				o.bulb.material.emissive.copy( color );
+				o.bulb.material.emissiveIntensity = mode === 'Preview' ? bs.lumens / ( Math.PI * 4 * Math.PI * Math.max( bs.size, 0.008 ) ** 2 ) * 0.02 : 0;
+				o.glass.material.emissive.copy( color ).multiply( o.glass.material.color );
+				// Modest preview glow: the point light inside already lights the room, and a
+				// bright emissive shell washes the frosted glass out to a white blob.
+				o.glass.material.emissiveIntensity = mode === 'Preview' ? ob.translucency * candela / ( ob.size * ob.size ) * 0.003 : 0;
+
+			}
+
+		}
+
 		for ( let i = 0; i < n; i ++ ) {
 
 			const b = bulbs[ i ];
@@ -684,6 +826,16 @@ export function createLamp() {
 		}
 
 		bounce.visible = isPH && mode === 'Preview';
+		if ( ! isOrbs ) {
+
+			for ( const o of orbs ) {
+
+				o.glass.material.emissive.setRGB( 0, 0, 0 );
+				o.glass.material.emissiveIntensity = 0;
+
+			}
+
+		}
 		if ( isPH ) {
 
 			const lowest = layout.tiers[ layout.tiers.length - 1 ];
@@ -696,7 +848,7 @@ export function createLamp() {
 		}
 
 		// Ribs inside a glowing skin read as darker lines in the preview glow.
-		const useMask = mode === 'Preview' && skin && rb.enabled && rb.placement === 'inside' && ! isPH;
+		const useMask = mode === 'Preview' && skin && rb.enabled && rb.placement === 'inside' && ! isPH && ! isOrbs;
 		if ( useMask ) {
 
 			const maskKey = ribsKey;
@@ -771,11 +923,11 @@ export function createLamp() {
 		envMode = mode;
 		applyEnvironment();
 		changes.center = new Vector3( 0, bodyY + bodyH / 2, 0 );
-		changes.radius = isPH ? ph.diameter / 2 : Math.max( s.topRadius, s.bottomRadius ) + Math.max( s.bulge, 0 );
+		changes.radius = isOrbs ? orbLayout.radius : isPH ? ph.diameter / 2 : Math.max( s.topRadius, s.bottomRadius ) + Math.max( s.bulge, 0 ) * ( 1 + ( s.lobeDepth || 0 ) );
 		return changes;
 
 	}
 
-	return { group, update, setEnvironment, shade, ribsMesh, weaveMesh, ribsGhost };
+	return { group, update, setEnvironment, shade, ribsMesh, weaveMesh, ribsGhost, orbGroup };
 
 }

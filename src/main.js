@@ -8,7 +8,7 @@ import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUnifo
 import { WebGLPathTracer } from 'three-gpu-pathtracer';
 import { createRoom, ROOM } from './room.js';
 import { createLamp, MAX_BULBS } from './lamp.js';
-import { defaultState, phTier } from './presets.js';
+import { defaultState, phTier, LOOKS } from './presets.js';
 import { MAX_TIERS } from './ph.js';
 import { buildGui } from './ui.js';
 import './style.css';
@@ -109,6 +109,8 @@ function loadState() {
 	if ( params.get( 'mode' ) ) base.render.mode = params.get( 'mode' );
 	normalizeBulbs( base );
 	normalizeTiers( base );
+	if ( base.look === 'Saucer pendant' ) base.look = 'Nelson saucer';
+	if ( ! LOOKS[ base.look ] ) base.look = defaultState().look;
 	return base;
 
 }
@@ -170,7 +172,9 @@ function applyState() {
 	probeDirtyAt = performance.now();
 	// Preview-only stand-in for inter-reflection: split-flux estimate of the room's
 	// average indirect irradiance, E = Φ·ρ / (A·(1−ρ)), for the flux that escapes the shade.
-	const flux = state.bulbs.list.slice( 0, state.bulbs.count ).reduce( ( a, b ) => a + ( b.on ? b.lumens : 0 ), 0 );
+	const flux = state.orbs.enabled
+		? state.orbs.count * state.bulbs.lumens
+		: state.bulbs.list.slice( 0, state.bulbs.count ).reduce( ( a, b ) => a + ( b.on ? b.lumens : 0 ), 0 );
 	const { width: W, depth: D, height: H } = ROOM;
 	const area = 2 * ( W * D + W * H + D * H ), rho = 0.55;
 	ambient.intensity = flux * rho / ( area * ( 1 - rho ) ) * changes.escape;
