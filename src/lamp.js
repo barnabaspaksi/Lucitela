@@ -35,8 +35,9 @@ export function createLamp() {
 	group.add( shade );
 
 	// Stick structures: ribs/rings and basket weave, each one merged mesh with its own material.
-	const ribsMat = new MeshPhysicalMaterial();
-	const weaveMat = new MeshPhysicalMaterial();
+	// Double-sided so path-traced occlusion doesn't depend on face orientation.
+	const ribsMat = new MeshPhysicalMaterial( { side: DoubleSide } );
+	const weaveMat = new MeshPhysicalMaterial( { side: DoubleSide } );
 	const ribsMesh = new Mesh( new BufferGeometry(), ribsMat );
 	const weaveMesh = new Mesh( new BufferGeometry(), weaveMat );
 	// Preview-only: rib silhouettes seen through the glowing skin (drawn only where the ribs
@@ -339,10 +340,23 @@ export function createLamp() {
 
 		// Preview-only approximation of light diffusing through the shade wall. The path
 		// tracer needs none of this; it transports light through the shell physically.
-		const T = ln.enabled || ! skin ? 0 : m.translucency * ( 1 - m.metalness ) * Math.exp( - m.absorption * 1.2 );
+		// Matches the path tracer: two interfaces each passing `translucency`, then Beer–Lambert
+		// absorption through the wall at normal incidence.
+		const T = ln.enabled || ! skin ? 0 : m.translucency * m.translucency * ( 1 - m.metalness ) * Math.exp( - m.absorption * 3 );
 		const tint = new Color( m.color );
 		const meanR = ( s.topRadius + s.bottomRadius ) / 2 + s.bulge * 0.6;
 		if ( totalCd > 0 ) avgColor.multiplyScalar( 1 / totalCd );
+		// Share of the bulbs' flux that leaves the shade: straight through the top and bottom
+		// openings (solid angle seen from the bulb centre) plus what the skin transmits.
+		const capFraction = ( a, h ) => ( 1 - Math.abs( h ) / Math.hypot( h, a ) ) / 2;
+		const bulbT = s.height * bs.height;
+		const open = capFraction( shadeRadius( { ...s, pleatDepth: 0 }, 1, 0 ), s.height - bulbT ) + capFraction( shadeRadius( { ...s, pleatDepth: 0 }, 0, 0 ), bulbT );
+		// Light the inner wall reflects keeps bouncing until it escapes: e = (o + (1−o)T) / (1 − (1−o)R).
+		const inner = new Color( ln.enabled ? ln.color : m.color );
+		const albedo = 0.2126 * inner.r + 0.7152 * inner.g + 0.0722 * inner.b;
+		const R = ln.enabled ? albedo : ( 1 - m.translucency * ( 1 - m.metalness ) ) * albedo;
+		changes.escape = skin ? Math.min( 1, ( open + ( 1 - open ) * T ) / ( 1 - ( 1 - open ) * R ) ) : 1;
+
 		for ( let i = 0; i < n; i ++ ) {
 
 			const b = bulbs[ i ];
@@ -388,7 +402,7 @@ export function createLamp() {
 			for ( const [ mat, cfg ] of [ [ ribsMat, rb ], [ weaveMat, wv ] ] ) {
 
 				mat.emissive.copy( avgColor ).multiply( mat.color );
-				mat.emissiveIntensity = cfg.translucency * ( 1 - cfg.metalness ) * irradiance / Math.PI * 0.25;
+				mat.emissiveIntensity = cfg.translucency * ( 1 - cfg.metalness ) * irradiance / Math.PI * 0.12;
 
 			}
 

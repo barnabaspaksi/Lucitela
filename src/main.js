@@ -114,11 +114,11 @@ function applyState() {
 	room.pane.visible = state.render.mode === 'Preview';
 	const changes = lamp.update( state, state.render.mode );
 	// Preview-only stand-in for inter-reflection: split-flux estimate of the room's
-	// average indirect irradiance, E = Φ·ρ / (A·(1−ρ)).
+	// average indirect irradiance, E = Φ·ρ / (A·(1−ρ)), for the flux that escapes the shade.
 	const flux = state.bulbs.list.slice( 0, state.bulbs.count ).reduce( ( a, b ) => a + ( b.on ? b.lumens : 0 ), 0 );
 	const { width: W, depth: D, height: H } = ROOM;
 	const area = 2 * ( W * D + W * H + D * H ), rho = 0.55;
-	ambient.intensity = flux * rho / ( area * ( 1 - rho ) );
+	ambient.intensity = flux * rho / ( area * ( 1 - rho ) ) * changes.escape;
 	lightColor( state.bulbs.kelvin, state.render.whiteBalance, ambient.color );
 	ambient.visible = state.render.mode === 'Preview';
 	pathTracer.bounces = state.render.bounces;

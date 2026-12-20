@@ -89,7 +89,7 @@ class TubeBuilder {
 			for ( let s = 0; s < segments; s ++ ) {
 
 				const s1 = ( s + 1 ) % segments;
-				idx.push( a0 + s, b0 + s, a0 + s1, a0 + s1, b0 + s, b0 + s1 );
+				idx.push( a0 + s, a0 + s1, b0 + s, a0 + s1, b0 + s1, b0 + s );
 
 			}
 
