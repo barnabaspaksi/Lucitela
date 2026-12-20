@@ -19,6 +19,21 @@ page.on( 'console', m => m.type() === 'error' && errors.push( m.text() ) );
 await page.goto( url );
 await page.waitForFunction( () => window.lucitela );
 
+if ( process.env.CAMERA ) {
+
+	// CAMERA="x,y,z,targetX,targetY,targetZ"
+	await page.evaluate( v => {
+
+		const [ x, y, z, tx, ty, tz ] = v.split( ',' ).map( Number );
+		const { camera, controls } = window.lucitela;
+		camera.position.set( x, y, z );
+		controls.target.set( tx, ty, tz );
+		controls.update();
+
+	}, process.env.CAMERA );
+
+}
+
 for ( const look of looks ) {
 
 	const slug = look.toLowerCase().replace( /[^a-z0-9]+/g, '-' );
@@ -31,6 +46,7 @@ for ( const look of looks ) {
 	}, look );
 	await page.waitForTimeout( 1500 );
 	await page.screenshot( { path: `${ out }/${ slug }-preview.png` } );
+	if ( process.env.PREVIEW_ONLY ) continue;
 
 	await page.evaluate( scale => {
 

@@ -1,5 +1,5 @@
 import {
-	WebGLRenderer, Scene, PerspectiveCamera, Color, NeutralToneMapping, PCFSoftShadowMap, SRGBColorSpace, AmbientLight,
+	WebGLRenderer, Scene, PerspectiveCamera, Color, NeutralToneMapping, AgXToneMapping, ACESFilmicToneMapping, PCFSoftShadowMap, SRGBColorSpace, AmbientLight,
 } from 'three';
 import { lightColor } from './kelvin.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -17,6 +17,7 @@ const renderer = new WebGLRenderer( { antialias: true, preserveDrawingBuffer: tr
 renderer.setPixelRatio( Math.min( window.devicePixelRatio, 2 ) );
 renderer.setSize( window.innerWidth, window.innerHeight );
 renderer.toneMapping = NeutralToneMapping;
+const TONE_MAPPINGS = { AgX: AgXToneMapping, Neutral: NeutralToneMapping, ACES: ACESFilmicToneMapping };
 renderer.outputColorSpace = SRGBColorSpace;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = PCFSoftShadowMap;
@@ -108,15 +109,16 @@ function applyState() {
 
 	scene.environment = null;
 	renderer.toneMappingExposure = state.render.exposure;
+	renderer.toneMapping = TONE_MAPPINGS[ state.render.toneMapping ] ?? NeutralToneMapping;
 	room.update( state.room, state.render.whiteBalance );
 	room.pane.visible = state.render.mode === 'Preview';
 	const changes = lamp.update( state, state.render.mode );
 	// Preview-only stand-in for inter-reflection: split-flux estimate of the room's
-	// average indirect irradiance, E = Φ·ρ / (A·(1−ρ)).
+	// average indirect irradiance, E = Φ·ρ / (A·(1−ρ)), for the flux that escapes the shade.
 	const flux = state.bulbs.list.slice( 0, state.bulbs.count ).reduce( ( a, b ) => a + ( b.on ? b.lumens : 0 ), 0 );
 	const { width: W, depth: D, height: H } = ROOM;
 	const area = 2 * ( W * D + W * H + D * H ), rho = 0.55;
-	ambient.intensity = flux * rho / ( area * ( 1 - rho ) );
+	ambient.intensity = flux * rho / ( area * ( 1 - rho ) ) * changes.escape;
 	lightColor( state.bulbs.kelvin, state.render.whiteBalance, ambient.color );
 	ambient.visible = state.render.mode === 'Preview';
 	pathTracer.bounces = state.render.bounces;
@@ -285,4 +287,4 @@ function frame() {
 frame();
 
 // Exposed for automated checks and console tinkering.
-window.lucitela = { state, ui, pathTracer, renderer, applyState, ROOM };
+window.lucitela = { state, ui, pathTracer, renderer, scene, camera, controls, applyState, ROOM };
