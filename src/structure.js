@@ -17,14 +17,19 @@ export function surfaceRadius( p, t, theta ) {
 
 }
 
+const _a = new Vector3(), _b = new Vector3(), _pt = new Vector3(), _pq = new Vector3(), _n = new Vector3();
+
+// Point on the skin, offset along the true surface normal so a structure keeps its
+// clearance from the skin wherever the profile turns towards horizontal.
 function surfacePoint( p, t, theta, offset, target = new Vector3() ) {
 
-	const r = surfaceRadius( p, t, theta ) + offset;
-	return target.set( Math.cos( theta ) * r, t * p.height, Math.sin( theta ) * r );
+	const r = surfaceRadius( p, t, theta );
+	target.set( Math.cos( theta ) * r, t * p.height, Math.sin( theta ) * r );
+	if ( offset ) target.addScaledVector( surfaceNormal( p, t, theta, _n ), offset );
+	return target;
 
 }
 
-const _a = new Vector3(), _b = new Vector3(), _pt = new Vector3(), _pq = new Vector3();
 function surfaceNormal( p, t, theta, target = new Vector3() ) {
 
 	const e = 1e-4;
@@ -46,6 +51,7 @@ class TubeBuilder {
 		this.segments = segments;
 		this.pos = [];
 		this.nrm = [];
+		this.skin = [];
 		this.idx = [];
 
 	}
@@ -54,7 +60,7 @@ class TubeBuilder {
 	// halfWidth lies along the surface (perpendicular to the curve), halfDepth along the normal.
 	add( samples, halfWidth, halfDepth, closed = false ) {
 
-		const { pos, nrm, idx, segments } = this;
+		const { pos, nrm, skin, idx, segments } = this;
 		const n = samples.length;
 		const start = pos.length / 3;
 		const T = new Vector3(), B = new Vector3(), N = new Vector3(), v = new Vector3(), vn = new Vector3();
@@ -77,6 +83,7 @@ class TubeBuilder {
 				vn.copy( B ).multiplyScalar( cs / halfWidth ).addScaledVector( N, sn / halfDepth ).normalize();
 				pos.push( v.x, v.y, v.z );
 				nrm.push( vn.x, vn.y, vn.z );
+				skin.push( samples[ i ].normal.x, samples[ i ].normal.y, samples[ i ].normal.z );
 
 			}
 
@@ -101,15 +108,18 @@ class TubeBuilder {
 
 				const [ t ] = frames[ i ];
 				const c = samples[ i ].point;
+				const sn = samples[ i ].normal;
 				const center = pos.length / 3;
 				pos.push( c.x, c.y, c.z );
 				nrm.push( t.x * sign, t.y * sign, t.z * sign );
+				skin.push( sn.x, sn.y, sn.z );
 				const capStart = pos.length / 3;
 				for ( let s = 0; s < segments; s ++ ) {
 
 					const o = ( start + i * segments + s ) * 3;
 					pos.push( pos[ o ], pos[ o + 1 ], pos[ o + 2 ] );
 					nrm.push( t.x * sign, t.y * sign, t.z * sign );
+					skin.push( sn.x, sn.y, sn.z );
 
 				}
 
@@ -132,6 +142,8 @@ class TubeBuilder {
 		const g = new BufferGeometry();
 		g.setAttribute( 'position', new Float32BufferAttribute( this.pos, 3 ) );
 		g.setAttribute( 'normal', new Float32BufferAttribute( this.nrm, 3 ) );
+		// Outward normal of the skin the structure sits on (used by the preview rib overlay).
+		g.setAttribute( 'skinNormal', new Float32BufferAttribute( this.skin, 3 ) );
 		g.setIndex( this.idx );
 		return g;
 

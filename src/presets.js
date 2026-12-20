@@ -21,6 +21,18 @@ export const STICK_MATERIALS = {
 	'Brass wire': { color: '#d1a04a', roughness: 0.3, metalness: 1, translucency: 0 },
 };
 
+// Finishes for PH reflector tiers, glare shield and reflector cone.
+export const PH_FINISHES = {
+	'Matte white': { color: '#f2efe8', roughness: 0.8, metalness: 0, translucency: 0 },
+	'Painted metal': { color: '#5d6b55', roughness: 0.42, metalness: 0, translucency: 0 },
+	'Opal glass': { color: '#fbfaf7', roughness: 0.35, metalness: 0, translucency: 0.85 },
+	'Brushed brass': { color: '#d4a24c', roughness: 0.3, metalness: 1, translucency: 0 },
+	'Brushed copper': { color: '#c77a4e', roughness: 0.32, metalness: 1, translucency: 0 },
+	'Polished aluminium': { color: '#dadcdf', roughness: 0.16, metalness: 1, translucency: 0 },
+	'Red reflector': { color: '#b5483b', roughness: 0.55, metalness: 0, translucency: 0 },
+	'Blue reflector': { color: '#5674a8', roughness: 0.55, metalness: 0, translucency: 0 },
+};
+
 export const MATERIAL_PRESETS = {
 	'Rice paper': { color: '#f3e7d3', roughness: 0.9, metalness: 0, translucency: 0.7, absorption: 0.35, ior: 1.45, weave: 0, weaveScale: 30 },
 	Linen: { color: '#e6d6bc', roughness: 0.95, metalness: 0, translucency: 0.6, absorption: 0.45, ior: 1.45, weave: 0.9, weaveScale: 45 },
@@ -51,8 +63,33 @@ export function defaultWeave() {
 
 }
 
+export function phTier( finish, color ) {
+
+	return { preset: finish, ...PH_FINISHES[ finish ], ...( color ? { color } : {} ) };
+
+}
+
+export function defaultPH() {
+
+	return {
+		enabled: false, tiers: 3, diameter: 0.5, taper: 0.66, depth: 0.1, curvature: 1.9, spacing: 0.06, opening: 0.42,
+		thickness: 1.2, whiteUndersides: true, finish: 'Matte white',
+		list: Array.from( { length: 5 }, () => phTier( 'Matte white' ) ),
+		shield: { enabled: true, diameter: 0.13, depth: 0.03, offset: 0.035, ...phTier( 'Matte white' ) },
+		cone: { enabled: true, diameter: 0.15, height: 0.05, ...phTier( 'Red reflector' ) },
+	};
+
+}
+
+export function defaultMount() {
+
+	return { type: 'floor', drop: 0.85, suspension: 'cord', canopy: 0.12, cordColor: '#1b1a19' };
+
+}
+
 const NO_PERF = { pattern: 'none' };
-// Looks without a `ribs`, `weave` or `skin` entry get structures off and the skin on.
+// Looks without a `ribs`, `weave` or `skin` entry get structures off and the skin on;
+// looks without `ph` use the shade body. `mount` is only changed by looks that set it.
 const NO_LINING = { enabled: false };
 
 // Complete looks combining form, material, lining, perforation and bulbs.
@@ -101,17 +138,70 @@ export const LOOKS = {
 		ribs: { enabled: true, preset: 'Brass wire', ...STICK_MATERIALS[ 'Brass wire' ], count: 14, width: 3, depth: 3, twist: 0, rings: 3, ringWidth: 2.5, rims: true, placement: 'outside' },
 		bulbs: { count: 1, kelvin: 2200, lumens: 900, size: 0.006 },
 	},
+	'Saucer pendant': {
+		form: 'Saucer', material: 'Polymer skin', lining: NO_LINING, perforation: NO_PERF,
+		ribs: { enabled: true, preset: 'White steel wire', ...STICK_MATERIALS[ 'White steel wire' ], count: 24, width: 3.5, depth: 3, twist: 0, rings: 9, ringWidth: 3, rims: true, placement: 'inside' },
+		bulbs: { count: 1, kelvin: 2700, lumens: 1100, size: 0.03, height: 0.5 },
+		mount: { type: 'pendant', drop: 0.9, suspension: 'cord', cordColor: '#efebe4' },
+	},
+	'PH 5 classic': {
+		form: 'Drum', material: 'Rice paper', lining: NO_LINING, perforation: NO_PERF,
+		ph: { enabled: true, tiers: 3, diameter: 0.5, taper: 0.64, depth: 0.105, curvature: 1.9, spacing: 0.055, opening: 0.42, thickness: 1.2, whiteUndersides: true, finish: 'Matte white',
+			list: [ phTier( 'Matte white' ), phTier( 'Matte white' ), phTier( 'Matte white' ), phTier( 'Matte white' ), phTier( 'Matte white' ) ],
+			shield: { enabled: true, diameter: 0.13, depth: 0.03, offset: 0.035, ...phTier( 'Matte white' ) },
+			cone: { enabled: true, diameter: 0.15, height: 0.05, ...phTier( 'Red reflector' ) } },
+		bulbs: { count: 1, kelvin: 2700, lumens: 1200, size: 0.03, height: 0.42 },
+		mount: { type: 'pendant', drop: 0.95, suspension: 'cord', cordColor: '#efebe4' },
+	},
+	'PH 5 hues': {
+		form: 'Drum', material: 'Rice paper', lining: NO_LINING, perforation: NO_PERF,
+		ph: { enabled: true, tiers: 3, diameter: 0.5, taper: 0.64, depth: 0.105, curvature: 1.9, spacing: 0.055, opening: 0.42, thickness: 1.2, whiteUndersides: true, finish: 'Painted metal',
+			list: [ phTier( 'Painted metal', '#55684f' ), phTier( 'Painted metal', '#7d8f6e' ), phTier( 'Painted metal', '#a9b597' ), phTier( 'Painted metal', '#c9d1bb' ), phTier( 'Painted metal', '#dde2d2' ) ],
+			shield: { enabled: true, diameter: 0.13, depth: 0.03, offset: 0.035, ...phTier( 'Painted metal', '#55684f' ) },
+			cone: { enabled: true, diameter: 0.15, height: 0.05, ...phTier( 'Blue reflector' ) } },
+		bulbs: { count: 1, kelvin: 2700, lumens: 1200, size: 0.03, height: 0.42 },
+		mount: { type: 'pendant', drop: 0.95, suspension: 'cord', cordColor: '#2b3328' },
+	},
+	'PH 3-shade opal': {
+		form: 'Drum', material: 'Rice paper', lining: NO_LINING, perforation: NO_PERF,
+		ph: { enabled: true, tiers: 3, diameter: 0.4, taper: 0.72, depth: 0.085, curvature: 1.6, spacing: 0.05, opening: 0.45, thickness: 2.5, whiteUndersides: false, finish: 'Opal glass',
+			list: Array.from( { length: 5 }, () => phTier( 'Opal glass' ) ),
+			shield: { enabled: false, diameter: 0.1, depth: 0.025, offset: 0.03, ...phTier( 'Opal glass' ) },
+			cone: { enabled: false, diameter: 0.12, height: 0.04, ...phTier( 'Matte white' ) } },
+		bulbs: { count: 1, kelvin: 2700, lumens: 1000, size: 0.03, height: 0.4 },
+		mount: { type: 'pendant', drop: 0.9, suspension: 'rod' },
+	},
+	'PH brass floor': {
+		form: 'Drum', material: 'Rice paper', lining: NO_LINING, perforation: NO_PERF,
+		ph: { enabled: true, tiers: 3, diameter: 0.4, taper: 0.66, depth: 0.09, curvature: 1.8, spacing: 0.05, opening: 0.42, thickness: 1, whiteUndersides: true, finish: 'Brushed brass',
+			list: Array.from( { length: 5 }, () => phTier( 'Brushed brass' ) ),
+			shield: { enabled: true, diameter: 0.11, depth: 0.025, offset: 0.03, ...phTier( 'Brushed brass' ) },
+			cone: { enabled: false, diameter: 0.12, height: 0.04, ...phTier( 'Matte white' ) } },
+		bulbs: { count: 1, kelvin: 2400, lumens: 1000, size: 0.03, height: 0.42 },
+		mount: { type: 'floor' },
+	},
+	'PH copper 4-tier': {
+		form: 'Drum', material: 'Rice paper', lining: NO_LINING, perforation: NO_PERF,
+		ph: { enabled: true, tiers: 4, diameter: 0.55, taper: 0.72, depth: 0.08, curvature: 2.2, spacing: 0.04, opening: 0.5, thickness: 1, whiteUndersides: true, finish: 'Brushed copper',
+			list: Array.from( { length: 5 }, () => phTier( 'Brushed copper' ) ),
+			shield: { enabled: true, diameter: 0.14, depth: 0.03, offset: 0.035, ...phTier( 'Brushed copper' ) },
+			cone: { enabled: true, diameter: 0.16, height: 0.045, ...phTier( 'Matte white' ) } },
+		bulbs: { count: 1, kelvin: 2500, lumens: 1400, size: 0.03, height: 0.45 },
+		mount: { type: 'pendant', drop: 0.9, suspension: 'cord', cordColor: '#1b1a19' },
+	},
 };
 
 export function defaultState() {
 
 	return {
-		version: 2,
+		version: 3,
 		look: 'Paper drum',
 		render: { mode: 'Preview', exposure: 0.16, toneMapping: 'Neutral', whiteBalance: 3800, bounces: 6, renderScale: 1, maxSamples: 2000 },
 		shade: { form: 'Drum', ...FORM_PRESETS.Drum, thickness: 1.5, mount: 1.22, skin: true },
 		ribs: defaultRibs(),
 		weave: defaultWeave(),
+		ph: defaultPH(),
+		mount: defaultMount(),
 		material: { preset: 'Rice paper', ...MATERIAL_PRESETS[ 'Rice paper' ] },
 		lining: { enabled: false, color: '#e0b25a', metalness: 1, roughness: 0.3 },
 		perforation: { pattern: 'none', columns: 30, rows: 8, holeSize: 0.4, stagger: true, margin: 0.08 },

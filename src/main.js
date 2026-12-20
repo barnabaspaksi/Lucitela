@@ -1,5 +1,6 @@
 import {
 	WebGLRenderer, Scene, PerspectiveCamera, Color, NeutralToneMapping, AgXToneMapping, ACESFilmicToneMapping, PCFSoftShadowMap, SRGBColorSpace, AmbientLight,
+	CubeCamera, WebGLCubeRenderTarget, PMREMGenerator, HalfFloatType,
 } from 'three';
 import { lightColor } from './kelvin.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -7,7 +8,8 @@ import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUnifo
 import { WebGLPathTracer } from 'three-gpu-pathtracer';
 import { createRoom, ROOM } from './room.js';
 import { createLamp, MAX_BULBS } from './lamp.js';
-import { defaultState } from './presets.js';
+import { defaultState, phTier } from './presets.js';
+import { MAX_TIERS } from './ph.js';
 import { buildGui } from './ui.js';
 import './style.css';
 
@@ -55,6 +57,42 @@ pathTracer.dynamicLowRes = true;
 pathTracer.lowResScale = 0.35;
 pathTracer.tiles.set( 2, 2 );
 
+// Preview reflection probe: without an environment, metals (lamp hardware, brass and
+// copper tiers or shades) reflect nothing but the point lights' highlights and render
+// near-black. A cube capture of the lit room, taken next to the lamp with the lamp's own
+// meshes hidden, gives them something to reflect.
+const probeTarget = new WebGLCubeRenderTarget( 128, { type: HalfFloatType } );
+const probeCamera = new CubeCamera( 0.05, 20, probeTarget );
+const pmrem = new PMREMGenerator( renderer );
+let probeEnv = null, probeDirtyAt = 0, probeAt = { center: null, radius: 0.2 };
+
+function updateProbe() {
+
+	const hidden = [];
+	lamp.group.traverse( o => {
+
+		if ( o.isMesh && o.visible ) {
+
+			o.visible = false;
+			hidden.push( o );
+
+		}
+
+	} );
+	// Keep the shadow maps from the last frame, which still include the lamp's occluders.
+	renderer.shadowMap.autoUpdate = false;
+	const c = probeAt.center ?? lamp.group.position;
+	probeCamera.position.set( LAMP_POS[ 0 ] + 0.45 + probeAt.radius * 0.7, LAMP_POS[ 1 ] + c.y, LAMP_POS[ 2 ] + 0.45 + probeAt.radius * 0.7 );
+	probeCamera.update( renderer, scene );
+	renderer.shadowMap.autoUpdate = true;
+	hidden.forEach( o => ( o.visible = true ) );
+	const next = pmrem.fromCubemap( probeTarget.texture );
+	lamp.setEnvironment( next.texture );
+	probeEnv?.dispose();
+	probeEnv = next;
+
+}
+
 // ---- state ----
 
 function loadState() {
@@ -63,23 +101,38 @@ function loadState() {
 	try {
 
 		const saved = JSON.parse( localStorage.getItem( STORAGE_KEY ) );
-		if ( saved ) {
-
-			for ( const k of Object.keys( base ) ) {
-
-				if ( typeof base[ k ] === 'object' ) Object.assign( base[ k ], saved[ k ] );
-				else if ( saved[ k ] !== undefined ) base[ k ] = saved[ k ];
-
-			}
-
-		}
+		if ( saved ) merge( base, saved );
 
 	} catch { /* ignore corrupt storage */ }
 
 	const params = new URLSearchParams( location.search );
 	if ( params.get( 'mode' ) ) base.render.mode = params.get( 'mode' );
 	normalizeBulbs( base );
+	normalizeTiers( base );
 	return base;
+
+}
+
+// Saved designs only override what they contain, at any depth, so designs saved before a
+// section or setting existed (v1: no ribs/weave, v2: no PH tiers or mount) keep its defaults.
+function merge( target, saved ) {
+
+	for ( const k of Object.keys( target ) ) {
+
+		const t = target[ k ], v = saved?.[ k ];
+		if ( v === undefined || v === null ) continue;
+		if ( t && typeof t === 'object' && ! Array.isArray( t ) && typeof v === 'object' ) merge( t, v );
+		else if ( typeof t === typeof v || t === null ) target[ k ] = v;
+
+	}
+
+}
+
+function normalizeTiers( s ) {
+
+	const list = s.ph.list;
+	for ( let i = 0; i < MAX_TIERS; i ++ ) list[ i ] = Object.assign( phTier( 'Matte white' ), list[ i ] );
+	list.length = MAX_TIERS;
 
 }
 
@@ -113,6 +166,8 @@ function applyState() {
 	room.update( state.room, state.render.whiteBalance );
 	room.pane.visible = state.render.mode === 'Preview';
 	const changes = lamp.update( state, state.render.mode );
+	probeAt = changes;
+	probeDirtyAt = performance.now();
 	// Preview-only stand-in for inter-reflection: split-flux estimate of the room's
 	// average indirect irradiance, E = Φ·ρ / (A·(1−ρ)), for the flux that escapes the shade.
 	const flux = state.bulbs.list.slice( 0, state.bulbs.count ).reduce( ( a, b ) => a + ( b.on ? b.lumens : 0 ), 0 );
@@ -276,6 +331,12 @@ function frame() {
 	} else {
 
 		renderer.render( scene, camera );
+		if ( probeDirtyAt && performance.now() - probeDirtyAt > 120 ) {
+
+			probeDirtyAt = 0;
+			updateProbe();
+
+		}
 
 	}
 
@@ -287,4 +348,4 @@ function frame() {
 frame();
 
 // Exposed for automated checks and console tinkering.
-window.lucitela = { state, ui, pathTracer, renderer, scene, camera, controls, applyState, ROOM };
+window.lucitela = { state, ui, pathTracer, renderer, scene, camera, controls, applyState, ROOM, lamp };

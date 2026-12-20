@@ -18,6 +18,18 @@ export function shadeRadius( p, t, theta ) {
 
 }
 
+// Outward unit normal of the profile curve in the (radial, up) plane at height t.
+export function profileNormal( p, t, theta ) {
+
+	const e = 1e-3;
+	const t0 = Math.max( t - e, 0 ), t1 = Math.min( t + e, 1 );
+	const dr = shadeRadius( p, t1, theta ) - shadeRadius( p, t0, theta );
+	const dy = ( t1 - t0 ) * p.height;
+	const l = Math.hypot( dy, dr );
+	return [ dy / l, - dr / l ];
+
+}
+
 export function shadeMeanRadius( p ) {
 
 	let sum = 0;
@@ -40,14 +52,18 @@ export function buildShadeGeometry( p ) {
 	const pos = [], uv = [], idx = [];
 	const groups = [];
 
+	// The inner wall is inset along the profile normal, not radially: on near-horizontal
+	// parts of the profile (saucer and globe tops) a radial inset collapses the wall to a
+	// sliver and lets anything placed against the inside poke through the skin.
 	const ring = ( t, inset ) => {
 
 		const out = [];
 		for ( let j = 0; j <= ns; j ++ ) {
 
 			const theta = ( j / ns ) * Math.PI * 2;
-			const r = shadeRadius( p, t, theta ) - inset;
-			out.push( [ Math.cos( theta ) * r, t * p.height, Math.sin( theta ) * r ] );
+			const [ nr, ny ] = inset ? profileNormal( p, t, theta ) : [ 1, 0 ];
+			const r = shadeRadius( p, t, theta ) - inset * nr;
+			out.push( [ Math.cos( theta ) * r, t * p.height - inset * ny, Math.sin( theta ) * r ] );
 
 		}
 
