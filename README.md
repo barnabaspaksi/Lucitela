@@ -18,20 +18,36 @@ Requires a WebGL2 browser. A discrete GPU makes the path tracer converge in seco
 
 | Area | Controls |
 |---|---|
-| **Form** | Profile presets (drum, empire, bell, globe, tulip, pleated, hexagon), height, top and bottom radius, profile curve, bulge, pleats and pleat depth, facets, wall thickness, mount height |
+| **Form** | Profile presets (drum, empire, bell, globe, tulip, pleated, hexagon, saucer, barrel, lantern), shade skin on/off, height, top and bottom radius, profile curve, bulge, pleats and pleat depth, facets, wall thickness, mount height |
 | **Material** | Colour, translucency, density/absorption, roughness, metalness (reflectivity), IOR, woven fabric texture (normal map) with thread density |
 | **Lining** | Optional opaque inner lining (for example gold inside a black shade) |
+| **Ribs & rings** | Meridional ribs following the profile (count, width, thickness, twist into spirals), rings and rims, placed inside or outside the skin, with their own material (steel wire, brass, cane, rattan…) |
+| **Basket weave** | Two opposing helical strand families in a plain over/under weave: strands per direction, strand angle, width, thickness, over/under depth, binding rims, material. The editor shows the resulting openness |
 | **Perforation** | Dots, diamonds, stars, slots or spiral; columns, rows, hole size, stagger, solid margins |
 | **Light sources** | 1–6 bulbs: ring radius, height in shade, vertical stagger, bulb radius (controls shadow softness), and per bulb on/off, colour temperature (K) and lumens |
 | **Room** | Wall colour, floor wood tone, a dusk window with its own colour temperature |
 
-Designs persist in `localStorage` and can be exported and imported as JSON. "save image" writes a PNG.
+Designs persist in `localStorage` and can be exported and imported as JSON; designs saved by older versions load with the newer settings at their defaults (structures off, skin on). "save image" writes a PNG.
+
+## Stick structures
+
+Ribs, rings and woven strands are real swept geometry with an elliptical cross-section, sitting
+just inside or outside the skin (or forming the shade on their own when the skin is off). In the
+path tracer they physically occlude, reflect and (for translucent materials) transmit light, so the
+gaps in a weave project woven light patterns across the room, and ribs behind a glowing skin show
+as darker structural lines. Each weave strand undulates over and under the strands of the other
+family: at every crossing one strand is out and the other is in.
+
+Presets: *Nelson saucer* and *Nelson spiral* (white wire frame inside a polymer skin), *Basket
+weave* (open rattan barrel), *Black cane lattice*, *Cane over linen* and *Brass cage*.
 
 ## Two render modes
 
 - **Preview (realtime).** A rasterized approximation for fast editing. Shadowed point lights handle
   light through openings and perforations. An unshadowed light tinted by the shade, plus emissive glow,
-  approximates diffuse transmission. A split-flux ambient term stands in for inter-reflection.
+  approximates diffuse transmission. A split-flux ambient term stands in for inter-reflection. Weave
+  gaps and open cages cast true shadow-mapped patterns. Ribs behind a skin show through a
+  rib-shadow mask on the glow plus a silhouette overlay.
 - **Path traced (progressive).** Unbiased Monte Carlo path tracing via
   [`three-gpu-pathtracer`](https://github.com/gkjohnson/three-gpu-pathtracer). The shade is a real
   closed shell with wall thickness. Light refracts and scatters through it (rough dielectric
@@ -47,7 +63,7 @@ Designs persist in `localStorage` and can be exported and imported as JSON. "sav
   converted to linear sRGB and normalised to unit luminance, so changing Kelvin doesn't change brightness.
 - A **white balance** setting (in Kelvin) divides every emitter by the white point's colour. Because
   light transport is linear, this is an exact von Kries adaptation of the final image, like a camera's WB.
-- Scene units are metres. Tone mapping is Khronos PBR Neutral, which keeps material colours faithful, with adjustable exposure. Press `H` to hide the editor for clean renders.
+- Scene units are metres. Tone mapping defaults to Khronos PBR Neutral, which keeps material colours faithful; AgX and ACES are available. Exposure is adjustable. Press `H` to hide the editor for clean renders.
 
 ## Code map
 
@@ -55,6 +71,7 @@ Designs persist in `localStorage` and can be exported and imported as JSON. "sav
 src/main.js     renderer, camera, path tracer integration, state and persistence
 src/lamp.js     lamp assembly: shade materials, bulbs and lights, stand
 src/shade.js    parametric shade shell geometry, weave normal map, perforation alpha map
+src/structure.js  ribs, rings and over/under basket weave as swept tubes; preview rib mask
 src/room.js     room, wood floor texture, dusk window area light
 src/kelvin.js   blackbody colour temperature to linear RGB
 src/presets.js  form, material and full-look presets, default state
