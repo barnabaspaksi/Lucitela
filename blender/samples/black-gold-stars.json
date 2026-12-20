@@ -1,0 +1,17 @@
+{
+  "format": "lucitela.design",
+  "version": 1,
+  "name": "Black and gold stars",
+  "form": { "preset": "empire", "height": 0.32, "topRadius": 0.11, "bottomRadius": 0.21, "curve": 0.15,
+            "thickness": 0.0012, "mountHeight": 1.1 },
+  "material": { "color": "#141414", "translucency": 0.0, "density": 1.0, "roughness": 0.55, "metalness": 0.2,
+                "ior": 1.5, "weave": false },
+  "lining": { "enabled": true, "color": "#d4a64a", "metalness": 1, "roughness": 0.28 },
+  "perforation": { "pattern": "stars", "columns": 18, "rows": 5, "holeSize": 0.6, "stagger": true,
+                   "marginTop": 0.1, "marginBottom": 0.12 },
+  "light": { "count": 3, "ringRadius": 0.04, "height": 0.5, "stagger": 0.02, "bulbRadius": 0.015,
+             "bulbs": [ { "on": true, "kelvin": 2400, "lumens": 450 }, { "on": true, "kelvin": 2700, "lumens": 450 },
+                        { "on": true, "kelvin": 3000, "lumens": 450 } ] },
+  "room": { "wallColor": "#cfc6b8", "floorTone": "#6e4a33", "window": true, "windowKelvin": 12000, "windowLuminance": 6 },
+  "render": { "exposure": 0.15 }
+}

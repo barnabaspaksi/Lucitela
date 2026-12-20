@@ -1,0 +1,510 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/barnabaspaksi/Lucitela/docs/interchange/lucitela-design.schema.json",
+  "title": "Lucitela design",
+  "description": "Canonical interchange format for a Lucitela lamp design. Units are SI: metres, kelvin, lumens.",
+  "type": "object",
+  "required": [
+    "format",
+    "version"
+  ],
+  "properties": {
+    "format": {
+      "const": "lucitela.design"
+    },
+    "version": {
+      "const": 1
+    },
+    "name": {
+      "type": "string"
+    },
+    "extras": {
+      "type": "object",
+      "description": "Free-form data preserved on round trips."
+    },
+    "form": {
+      "type": "object",
+      "properties": {
+        "preset": {
+          "description": "Profile preset the form started from.",
+          "default": "drum",
+          "type": "string",
+          "enum": [
+            "drum",
+            "empire",
+            "bell",
+            "globe",
+            "tulip",
+            "pleated",
+            "hexagon",
+            "custom"
+          ],
+          "x-lucitela-aliases": [
+            "profile",
+            "shape"
+          ]
+        },
+        "height": {
+          "description": "Shade height. Unit: m.",
+          "default": 0.3,
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 1.5,
+          "x-lucitela-aliases": [
+            "shadeHeight"
+          ]
+        },
+        "topRadius": {
+          "description": "Radius of the top opening. Unit: m.",
+          "default": 0.14,
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "x-lucitela-aliases": [
+            "radiusTop",
+            "rTop"
+          ]
+        },
+        "bottomRadius": {
+          "description": "Radius of the bottom opening. Unit: m.",
+          "default": 0.19,
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "x-lucitela-aliases": [
+            "radiusBottom",
+            "rBottom"
+          ]
+        },
+        "curve": {
+          "description": "Profile curvature: 0 straight, >0 flares at the bottom, <0 flares at the top.",
+          "default": 0.0,
+          "type": "number",
+          "minimum": -1.0,
+          "maximum": 1.0,
+          "x-lucitela-aliases": [
+            "profileCurve"
+          ]
+        },
+        "bulge": {
+          "description": "Outward bulge at mid height (semicircular profile), as a fraction of the shade height.",
+          "default": 0.0,
+          "type": "number",
+          "minimum": -0.5,
+          "maximum": 1.0
+        },
+        "pleats": {
+          "description": "Number of pleats around the shade (0 = none).",
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 96,
+          "x-lucitela-aliases": [
+            "pleatCount"
+          ]
+        },
+        "pleatDepth": {
+          "description": "Pleat depth as a fraction of the local radius.",
+          "default": 0.0,
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 0.3
+        },
+        "facets": {
+          "description": "Number of flat facets (0 = round, 6 = hexagon).",
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 24,
+          "x-lucitela-aliases": [
+            "sides"
+          ]
+        },
+        "thickness": {
+          "description": "Wall thickness of the closed shell. Unit: m.",
+          "default": 0.0015,
+          "type": "number",
+          "minimum": 0.0002,
+          "maximum": 0.02,
+          "x-lucitela-aliases": [
+            "wallThickness"
+          ]
+        },
+        "mountHeight": {
+          "description": "Height of the shade's bottom rim above the floor. Unit: m.",
+          "default": 1.25,
+          "type": "number",
+          "minimum": 0.2,
+          "maximum": 2.5,
+          "x-lucitela-aliases": [
+            "mount"
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "material": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "description": "Shade colour (sRGB hex). Also the absorption colour of the wall volume.",
+          "default": "#efe3cc",
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "x-lucitela-aliases": [
+            "colour",
+            "shadeColor"
+          ]
+        },
+        "translucency": {
+          "description": "Fraction of light that is transmitted rather than reflected (dielectric transmission weight).",
+          "default": 0.75,
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "x-lucitela-aliases": [
+            "transmission"
+          ]
+        },
+        "density": {
+          "description": "Absorption density. 1 means light crossing one wall thickness head-on is tinted to exactly `color`.",
+          "default": 0.5,
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "x-lucitela-aliases": [
+            "absorption"
+          ]
+        },
+        "roughness": {
+          "description": "Microfacet roughness (reflection and transmission).",
+          "default": 0.85,
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "metalness": {
+          "description": "Metalness / reflectivity.",
+          "default": 0.0,
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "x-lucitela-aliases": [
+            "metallic",
+            "reflectivity"
+          ]
+        },
+        "ior": {
+          "description": "Index of refraction.",
+          "default": 1.5,
+          "type": "number",
+          "minimum": 1.0,
+          "maximum": 2.5
+        },
+        "weave": {
+          "description": "Woven fabric normal detail on/off.",
+          "default": true,
+          "type": "boolean",
+          "x-lucitela-aliases": [
+            "fabric",
+            "texture"
+          ]
+        },
+        "threadDensity": {
+          "description": "Thread count of the weave. Unit: threads/cm.",
+          "default": 18.0,
+          "type": "number",
+          "minimum": 1.0,
+          "maximum": 80.0,
+          "x-lucitela-aliases": [
+            "threads"
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "lining": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "description": "Opaque inner lining on/off.",
+          "default": false,
+          "type": "boolean",
+          "x-lucitela-aliases": [
+            "lining",
+            "useLining"
+          ]
+        },
+        "color": {
+          "description": "Lining colour (sRGB hex).",
+          "default": "#c9a24a",
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "x-lucitela-aliases": [
+            "liningColor"
+          ]
+        },
+        "metalness": {
+          "description": "Lining metalness.",
+          "default": 1.0,
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "x-lucitela-aliases": [
+            "liningMetalness"
+          ]
+        },
+        "roughness": {
+          "description": "Lining roughness.",
+          "default": 0.3,
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "x-lucitela-aliases": [
+            "liningRoughness"
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "perforation": {
+      "type": "object",
+      "properties": {
+        "pattern": {
+          "description": "Cut-out pattern.",
+          "default": "none",
+          "type": "string",
+          "enum": [
+            "none",
+            "dots",
+            "diamonds",
+            "stars",
+            "slots",
+            "spiral"
+          ],
+          "x-lucitela-aliases": [
+            "perforation",
+            "holes"
+          ]
+        },
+        "columns": {
+          "description": "Holes around the shade.",
+          "default": 24,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 128,
+          "x-lucitela-aliases": [
+            "cols"
+          ]
+        },
+        "rows": {
+          "description": "Rows of holes.",
+          "default": 6,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "holeSize": {
+          "description": "Hole size as a fraction of its cell.",
+          "default": 0.45,
+          "type": "number",
+          "minimum": 0.02,
+          "maximum": 0.95,
+          "x-lucitela-aliases": [
+            "size"
+          ]
+        },
+        "stagger": {
+          "description": "Offset every other row by half a cell.",
+          "default": true,
+          "type": "boolean"
+        },
+        "marginTop": {
+          "description": "Solid band at the top, fraction of height.",
+          "default": 0.12,
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 0.45
+        },
+        "marginBottom": {
+          "description": "Solid band at the bottom, fraction of height.",
+          "default": 0.12,
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 0.45
+        }
+      },
+      "additionalProperties": true
+    },
+    "light": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "description": "Number of bulbs.",
+          "default": 1,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6,
+          "x-lucitela-aliases": [
+            "bulbCount",
+            "bulbs"
+          ]
+        },
+        "ringRadius": {
+          "description": "Radius of the ring the bulbs sit on. Unit: m.",
+          "default": 0.0,
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 0.5
+        },
+        "height": {
+          "description": "Bulb height inside the shade, fraction of shade height from the bottom rim.",
+          "default": 0.45,
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "x-lucitela-aliases": [
+            "heightInShade",
+            "bulbHeight"
+          ]
+        },
+        "stagger": {
+          "description": "Vertical offset between alternate bulbs. Unit: m.",
+          "default": 0.0,
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 0.3,
+          "x-lucitela-aliases": [
+            "verticalStagger"
+          ]
+        },
+        "bulbRadius": {
+          "description": "Physical bulb radius; controls shadow softness. Unit: m.",
+          "default": 0.03,
+          "type": "number",
+          "minimum": 0.002,
+          "maximum": 0.1
+        },
+        "bulbs": {
+          "type": "array",
+          "maxItems": 6,
+          "description": "Per-bulb settings; only the first `count` entries are used.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "on": {
+                "description": "Bulb switched on.",
+                "default": true,
+                "type": "boolean",
+                "x-lucitela-aliases": [
+                  "enabled"
+                ]
+              },
+              "kelvin": {
+                "description": "Colour temperature. Unit: K.",
+                "default": 2700.0,
+                "type": "number",
+                "minimum": 1000.0,
+                "maximum": 12000.0,
+                "x-lucitela-aliases": [
+                  "temperature",
+                  "k",
+                  "cct"
+                ]
+              },
+              "lumens": {
+                "description": "Luminous flux. Unit: lm.",
+                "default": 800.0,
+                "type": "number",
+                "minimum": 0.0,
+                "maximum": 10000.0,
+                "x-lucitela-aliases": [
+                  "lm",
+                  "flux"
+                ]
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "room": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "description": "Build the standard room around the lamp.",
+          "default": true,
+          "type": "boolean"
+        },
+        "wallColor": {
+          "description": "Wall colour (sRGB hex).",
+          "default": "#d9d1c4",
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "x-lucitela-aliases": [
+            "wall"
+          ]
+        },
+        "floorTone": {
+          "description": "Wood floor base tone (sRGB hex).",
+          "default": "#8a5a3b",
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "x-lucitela-aliases": [
+            "floor",
+            "floorColor"
+          ]
+        },
+        "window": {
+          "description": "Dusk window on/off.",
+          "default": true,
+          "type": "boolean",
+          "x-lucitela-aliases": [
+            "windowEnabled"
+          ]
+        },
+        "windowKelvin": {
+          "description": "Colour temperature of the dusk window. Unit: K.",
+          "default": 11000.0,
+          "type": "number",
+          "minimum": 1500.0,
+          "maximum": 20000.0,
+          "x-lucitela-aliases": [
+            "windowTemperature",
+            "windowK"
+          ]
+        },
+        "windowLuminance": {
+          "description": "Luminance of the window opening. Unit: cd/m2.",
+          "default": 8.0,
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 5000.0,
+          "x-lucitela-aliases": [
+            "windowNits"
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "render": {
+      "type": "object",
+      "properties": {
+        "exposure": {
+          "description": "Linear exposure multiplier applied before AgX (three.js toneMappingExposure). Unit: x.",
+          "default": 1.0,
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 16.0,
+          "x-lucitela-aliases": [
+            "toneMappingExposure"
+          ]
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

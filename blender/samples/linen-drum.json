@@ -1,0 +1,17 @@
+{
+  "format": "lucitela.design",
+  "version": 1,
+  "name": "Linen drum",
+  "form": { "preset": "drum", "height": 0.30, "topRadius": 0.19, "bottomRadius": 0.19, "curve": 0, "bulge": 0,
+            "pleats": 0, "pleatDepth": 0, "facets": 0, "thickness": 0.0015, "mountHeight": 1.15 },
+  "material": { "color": "#efe1c6", "translucency": 0.75, "density": 0.5, "roughness": 0.9, "metalness": 0,
+                "ior": 1.5, "weave": true, "threadDensity": 18 },
+  "lining": { "enabled": false, "color": "#c9a24a", "metalness": 1, "roughness": 0.3 },
+  "perforation": { "pattern": "none", "columns": 24, "rows": 6, "holeSize": 0.45, "stagger": true,
+                   "marginTop": 0.12, "marginBottom": 0.12 },
+  "light": { "count": 1, "ringRadius": 0, "height": 0.45, "stagger": 0, "bulbRadius": 0.03,
+             "bulbs": [ { "on": true, "kelvin": 2700, "lumens": 800 } ] },
+  "room": { "enabled": true, "wallColor": "#d9d1c4", "floorTone": "#8a5a3b", "window": true,
+            "windowKelvin": 11000, "windowLuminance": 8 },
+  "render": { "exposure": 0.12 }
+}

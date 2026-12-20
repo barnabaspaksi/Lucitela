@@ -1,0 +1,10 @@
+{
+  "_comment": "A flat, lil-gui style state object. The importer maps these keys by name and alias; see docs/interchange/README.md.",
+  "preset": "pleated",
+  "height": 0.28, "topRadius": 0.12, "bottomRadius": 0.2, "pleats": 40, "pleatDepth": 0.06,
+  "color": "#f4efe6", "translucency": 0.85, "roughness": 0.95, "weave": false,
+  "perforation": "none",
+  "bulbCount": 1, "bulbRadius": 0.03,
+  "bulbs": [ { "on": true, "kelvin": 2900, "lumens": 900 } ],
+  "wallColor": "#d9d1c4", "exposure": 1.0
+}
