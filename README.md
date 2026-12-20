@@ -45,7 +45,9 @@ Designs persist in `localStorage` and can be exported and imported as JSON. "sav
 - Bulb output is in **lumens**, converted to candela for an isotropic source (cd = lm / 4π).
 - Colour temperature uses **Planck's law** integrated against the CIE 1931 colour-matching functions,
   converted to linear sRGB and normalised to unit luminance, so changing Kelvin doesn't change brightness.
-- Scene units are metres. Tone mapping is AgX, with adjustable exposure.
+- A **white balance** setting (in Kelvin) divides every emitter by the white point's colour. Because
+  light transport is linear, this is an exact von Kries adaptation of the final image, like a camera's WB.
+- Scene units are metres. Tone mapping is Khronos PBR Neutral, which keeps material colours faithful, with adjustable exposure. Press `H` to hide the editor for clean renders.
 
 ## Code map
 

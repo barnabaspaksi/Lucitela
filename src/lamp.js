@@ -3,7 +3,7 @@ import {
 	PointLight, Color, DoubleSide, Vector3, Quaternion,
 } from 'three';
 import { buildShadeGeometry, shadeRadius, getWeaveNormalMap, drawPerforation, makePerforationTexture } from './shade.js';
-import { kelvinToLinearRGB } from './kelvin.js';
+import { lightColor } from './kelvin.js';
 import { PhysicalSpotLight } from 'three-gpu-pathtracer';
 
 export const MAX_BULBS = 6;
@@ -61,10 +61,9 @@ export function createLamp() {
 		// radius form an isotropic source with physically soft shadows.
 		const hemis = [ 1, - 1 ].map( dir => {
 
-			// Cone slightly past 90° with the penumbra ending exactly at the horizon, so the
-			// two halves meet without a gap (and avoid smoothstep with equal edges).
-			const angle = Math.PI / 2 + 0.02;
-			const spot = new PhysicalSpotLight( '#fff', 1, 0, angle, 1 - ( Math.PI / 2 ) / angle, 2 );
+			// The cone must not exceed 90°: the path tracer offsets the emitting disc by
+			// radius / tan(angle). A small penumbra keeps smoothstep's edges distinct.
+			const spot = new PhysicalSpotLight( '#fff', 1, 0, Math.PI / 2, 0.02, 2 );
 			spot.userData.dir = dir;
 			group.add( spot, spot.target );
 			return spot;
@@ -229,7 +228,7 @@ export function createLamp() {
 			b.socket.position.set( pos.x, pos.y - bs.size - 0.018, pos.z );
 			placeRod( b.arm, new Vector3( 0, hubY, 0 ), new Vector3( pos.x, pos.y - bs.size - 0.04, pos.z ) );
 
-			const color = kelvinToLinearRGB( cfg.kelvin, _c );
+			const color = lightColor( cfg.kelvin, state.render.whiteBalance, _c );
 			const candela = cfg.lumens / ( 4 * Math.PI );
 			b.light.color.copy( color );
 			b.light.intensity = active ? candela : 0;
@@ -241,7 +240,9 @@ export function createLamp() {
 			}
 			b.glass.material.emissive.copy( color );
 			// Visible envelope radiance (nits) of a frosted bulb; negligible flux next to the point light.
-			b.glass.material.emissiveIntensity = active ? cfg.lumens / ( Math.PI * 4 * Math.PI * bs.size * bs.size ) * 0.02 : 0;
+			// Preview only: in the path tracer a tiny, very bright emissive surface is only found by
+			// chance and turns into fireflies; the disc emitters already carry the bulb's output.
+			b.glass.material.emissiveIntensity = active && mode === 'Preview' ? cfg.lumens / ( Math.PI * 4 * Math.PI * bs.size * bs.size ) * 0.02 : 0;
 			b.glass.material.color.set( active ? '#fff' : '#bbb' );
 			if ( active ) {
 

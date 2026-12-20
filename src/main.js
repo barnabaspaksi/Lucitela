@@ -1,7 +1,7 @@
 import {
-	WebGLRenderer, Scene, PerspectiveCamera, Color, AgXToneMapping, PCFSoftShadowMap, SRGBColorSpace, AmbientLight,
+	WebGLRenderer, Scene, PerspectiveCamera, Color, NeutralToneMapping, PCFSoftShadowMap, SRGBColorSpace, AmbientLight,
 } from 'three';
-import { kelvinToLinearRGB } from './kelvin.js';
+import { lightColor } from './kelvin.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { WebGLPathTracer } from 'three-gpu-pathtracer';
@@ -16,7 +16,7 @@ const STORAGE_KEY = 'lucitela.design.v1';
 const renderer = new WebGLRenderer( { antialias: true, preserveDrawingBuffer: true } );
 renderer.setPixelRatio( Math.min( window.devicePixelRatio, 2 ) );
 renderer.setSize( window.innerWidth, window.innerHeight );
-renderer.toneMapping = AgXToneMapping;
+renderer.toneMapping = NeutralToneMapping;
 renderer.outputColorSpace = SRGBColorSpace;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = PCFSoftShadowMap;
@@ -108,7 +108,7 @@ function applyState() {
 
 	scene.environment = null;
 	renderer.toneMappingExposure = state.render.exposure;
-	room.update( state.room );
+	room.update( state.room, state.render.whiteBalance );
 	room.pane.visible = state.render.mode === 'Preview';
 	const changes = lamp.update( state, state.render.mode );
 	// Preview-only stand-in for inter-reflection: split-flux estimate of the room's
@@ -117,7 +117,7 @@ function applyState() {
 	const { width: W, depth: D, height: H } = ROOM;
 	const area = 2 * ( W * D + W * H + D * H ), rho = 0.55;
 	ambient.intensity = flux * rho / ( area * ( 1 - rho ) );
-	ambient.color.copy( kelvinToLinearRGB( state.bulbs.kelvin ) );
+	lightColor( state.bulbs.kelvin, state.render.whiteBalance, ambient.color );
 	ambient.visible = state.render.mode === 'Preview';
 	pathTracer.bounces = state.render.bounces;
 	pathTracer.renderScale = state.render.renderScale;
@@ -152,7 +152,12 @@ function syncPathTracer() {
 	} else {
 
 		if ( ptMaterialsDirty ) pathTracer.updateMaterials();
-		if ( ptLightsDirty ) pathTracer.updateLights();
+		if ( ptLightsDirty ) {
+
+			scene.updateMatrixWorld( true );
+			pathTracer.updateLights();
+
+		}
 		ptMaterialsDirty = ptLightsDirty = false;
 
 	}
@@ -204,6 +209,17 @@ const ui = buildGui( state, {
 		location.reload();
 
 	},
+} );
+
+window.addEventListener( 'keydown', e => {
+
+	if ( e.key === 'h' && ! ( e.target instanceof HTMLInputElement ) ) {
+
+		ui.show( ui._hidden );
+		document.getElementById( 'hud' ).hidden = ui._hidden;
+
+	}
+
 } );
 
 controls.addEventListener( 'change', () => {

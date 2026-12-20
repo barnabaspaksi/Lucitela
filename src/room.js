@@ -2,7 +2,7 @@ import {
 	Group, Mesh, PlaneGeometry, BoxGeometry, MeshStandardMaterial, MeshBasicMaterial,
 	CanvasTexture, RepeatWrapping, SRGBColorSpace, RectAreaLight, Color,
 } from 'three';
-import { kelvinToLinearRGB } from './kelvin.js';
+import { lightColor } from './kelvin.js';
 
 export const ROOM = { width: 5, depth: 4.5, height: 2.7 };
 
@@ -123,7 +123,7 @@ export function createRoom() {
 	} );
 
 	let lastTone = null;
-	function update( room ) {
+	function update( room, whiteBalance ) {
 
 		wallMat.color.set( room.wallColor );
 		if ( room.floorTone !== lastTone ) {
@@ -135,7 +135,7 @@ export function createRoom() {
 
 		}
 
-		const c = kelvinToLinearRGB( room.windowKelvin );
+		const c = lightColor( room.windowKelvin, whiteBalance );
 		windowLight.color.copy( c );
 		windowLight.intensity = room.windowNits;
 		windowLight.visible = room.windowNits > 0;

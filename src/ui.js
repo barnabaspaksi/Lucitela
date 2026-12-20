@@ -13,6 +13,7 @@ export function buildGui( state, cb ) {
 	const fr = gui.addFolder( 'Render' );
 	fr.add( state.render, 'mode', [ 'Preview', 'Path traced' ] ).name( 'mode' ).onChange( cb.onModeChange );
 	fr.add( state.render, 'exposure', 0.05, 4, 0.01 ).onChange( change );
+	fr.add( state.render, 'whiteBalance', 2000, 6500, 50 ).name( 'white balance (K)' ).onChange( change );
 	fr.add( state.render, 'bounces', 1, 12, 1 ).name( 'light bounces' ).onChange( change );
 	fr.add( state.render, 'renderScale', 0.25, 1, 0.05 ).name( 'path trace resolution' ).onChange( change );
 	fr.add( state.render, 'maxSamples', 50, 5000, 50 ).name( 'max samples' );

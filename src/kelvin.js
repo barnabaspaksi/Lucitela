@@ -57,3 +57,14 @@ export function kelvinToLinearRGB( kelvin, target = new Color() ) {
 	return target.copy( c );
 
 }
+
+// Light transport is linear, so dividing every emitter by the white point's colour is an
+// exact von Kries white balance of the final image (like a camera's WB setting).
+const _wb = new Color();
+export function lightColor( kelvin, whiteBalanceKelvin, target = new Color() ) {
+
+	kelvinToLinearRGB( kelvin, target );
+	kelvinToLinearRGB( whiteBalanceKelvin, _wb );
+	return target.setRGB( target.r / _wb.r, target.g / _wb.g, target.b / _wb.b );
+
+}

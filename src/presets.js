@@ -44,7 +44,7 @@ export function defaultState() {
 
 	return {
 		look: 'Paper drum',
-		render: { mode: 'Preview', exposure: 0.25, bounces: 6, renderScale: 1, maxSamples: 2000 },
+		render: { mode: 'Preview', exposure: 0.16, whiteBalance: 3800, bounces: 6, renderScale: 1, maxSamples: 2000 },
 		shade: { form: 'Drum', ...FORM_PRESETS.Drum, thickness: 1.5, mount: 1.22 },
 		material: { preset: 'Rice paper', ...MATERIAL_PRESETS[ 'Rice paper' ] },
 		lining: { enabled: false, color: '#e0b25a', metalness: 1, roughness: 0.3 },
