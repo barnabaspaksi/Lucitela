@@ -731,7 +731,7 @@ export function createLamp() {
 					for ( const mat of mesh.mats ) {
 
 						mat.emissive.copy( avgColor ).multiply( mat.color );
-						mat.emissiveIntensity = tt * irr / Math.PI * 0.6;
+						mat.emissiveIntensity = tt * irr / Math.PI * 0.3;
 
 					}
 

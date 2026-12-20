@@ -44,6 +44,21 @@ for ( const look of looks ) {
 		window.lucitela.ui.controllersRecursive().find( x => x.property === 'mode' ).setValue( 'Preview' );
 
 	}, look );
+	if ( process.env.SETUP ) {
+
+		// SETUP: JavaScript run after the look is applied, with `state` in scope,
+		// e.g. SETUP="state.mount.type = 'pendant'".
+		await page.evaluate( code => {
+
+			const { state, ui, applyState } = window.lucitela;
+			new Function( 'state', code )( state );
+			ui.controllersRecursive().forEach( c => c.updateDisplay() );
+			applyState();
+
+		}, process.env.SETUP );
+
+	}
+
 	await page.waitForTimeout( 1500 );
 	await page.screenshot( { path: `${ out }/${ slug }-preview.png` } );
 	if ( process.env.PREVIEW_ONLY ) continue;

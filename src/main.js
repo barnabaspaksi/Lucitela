@@ -101,7 +101,7 @@ function loadState() {
 	try {
 
 		const saved = JSON.parse( localStorage.getItem( STORAGE_KEY ) );
-		if ( saved ) merge( base, saved );
+		if ( saved ) merge( base, { ...saved, version: base.version } );
 
 	} catch { /* ignore corrupt storage */ }
 
