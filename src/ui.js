@@ -45,7 +45,9 @@ export function buildGui( state, cb ) {
 		state.bulbs.list.forEach( b => Object.assign( b, { kelvin, lumens, on: true } ) );
 		rebuildBulbFolders();
 		rebuildTierFolders();
-		if ( state.ph.enabled ) fph.open();
+		// PH tiers replace the shade, so show their controls instead of the shade's.
+		for ( const f of [ fs, fm ] ) f.open( ! state.ph.enabled );
+		fph.open( state.ph.enabled );
 		if ( state.ribs.enabled ) fr2.open();
 		if ( state.weave.enabled ) fw.open();
 		refresh();

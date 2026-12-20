@@ -318,7 +318,7 @@ export function createLamp() {
 		const thick = s.thickness / 1000;
 		const isPH = ph.enabled;
 		const pendant = mt.type === 'pendant';
-		const layout = isPH ? phLayout( ph, bs ) : null;
+		const layout = isPH ? phLayout( ph, bs, ! pendant ) : null;
 		// Body frame: y of the body's lowest point. Floor lamps stand it at `mount`;
 		// pendants hang its top `drop` below the ceiling.
 		const bodyH = isPH ? layout.height : s.height;
@@ -370,7 +370,7 @@ export function createLamp() {
 		if ( isPH ) {
 
 			const n = tierCount( ph );
-			const phKey = JSON.stringify( [ ph.tiers, ph.diameter, ph.taper, ph.depth, ph.curvature, ph.spacing, ph.opening, ph.thickness, ph.shield, ph.cone, bs.height, bs.size ] );
+			const phKey = JSON.stringify( [ ph.tiers, ph.diameter, ph.taper, ph.depth, ph.curvature, ph.spacing, ph.opening, ph.thickness, ph.shield, ph.cone, bs.height, bs.size, pendant ] );
 			if ( phKey !== lastPHKey ) {
 
 				layout.tiers.forEach( ( t, i ) => {

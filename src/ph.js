@@ -40,8 +40,9 @@ export function tierProfile( tier, steps = 48 ) {
 }
 
 // Tier stack, glare shield, reflector cone and bulb height in body-local coordinates,
-// shifted so the lowest point sits at y = 0.
-export function phLayout( ph, bulbs ) {
+// shifted so the lowest point sits at y = 0. Floor lamps need a hole in the shield bowl
+// for the stand's pole; pendants get a closed bowl.
+export function phLayout( ph, bulbs, pole = false ) {
 
 	const n = tierCount( ph );
 	const R0 = ph.diameter / 2;
@@ -90,7 +91,7 @@ export function phLayout( ph, bulbs ) {
 
 		const rRim = ph.shield.diameter / 2;
 		const yRim = bulbY - bulbs.size - ph.shield.offset;
-		shield = { rIn: SHIELD_HOLE, rRim, yRim, depth: ph.shield.depth };
+		shield = { rIn: pole ? SHIELD_HOLE : 0, rRim, yRim, depth: ph.shield.depth };
 
 	}
 
