@@ -1,0 +1,69 @@
+// Saved-design compatibility check: node scripts/check-saves.mjs [url]
+// Loads hand-made v1 and v2 saves and a v3 round trip through localStorage and checks that
+// old values survive and newer settings get their defaults.
+import { chromium } from 'playwright';
+
+const url = process.argv[ 2 ] || 'http://localhost:5173/';
+const browser = await chromium.launch( {
+	executablePath: process.env.CHROME || undefined,
+	args: [ '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist' ],
+} );
+const page = await browser.newPage( { viewport: { width: 800, height: 600 } } );
+const errors = [];
+page.on( 'pageerror', e => errors.push( e.message ) );
+await page.goto( url );
+await page.waitForFunction( () => window.lucitela );
+const current = await page.evaluate( () => JSON.parse( JSON.stringify( window.lucitela.state ) ) );
+
+const v1 = structuredClone( current );
+for ( const k of [ 'ribs', 'weave', 'ph', 'mount' ] ) delete v1[ k ];
+delete v1.render.toneMapping; delete v1.shade.skin; v1.version = 1;
+v1.shade.height = 0.41; v1.material.color = '#123456'; v1.bulbs.list = [ { kelvin: 2200, lumens: 640, on: true } ];
+
+const v2 = structuredClone( current );
+delete v2.ph; delete v2.mount; v2.version = 2;
+v2.ribs.enabled = true; v2.ribs.count = 30; v2.shade.mount = 1.1;
+
+const v3 = structuredClone( current );
+v3.ph.enabled = true; v3.ph.tiers = 4; v3.ph.list[ 2 ].color = '#abcdef'; v3.ph.shield.diameter = 0.17; v3.ph.cone.enabled = false;
+v3.mount = { type: 'pendant', drop: 0.66, suspension: 'rod', canopy: 0.2, cordColor: '#ff0000' };
+
+async function load( saved ) {
+
+	await page.evaluate( s => localStorage.setItem( 'lucitela.design.v1', JSON.stringify( s ) ), saved );
+	await page.reload();
+	await page.waitForFunction( () => window.lucitela );
+	await page.waitForTimeout( 500 );
+	return page.evaluate( () => JSON.parse( JSON.stringify( window.lucitela.state ) ) );
+
+}
+
+const checks = [];
+const ok = ( name, cond ) => checks.push( `${ cond ? 'PASS' : 'FAIL' } ${ name }` );
+
+let s = await load( v1 );
+ok( 'v1 keeps shade height / material colour', s.shade.height === 0.41 && s.material.color === '#123456' );
+ok( 'v1 keeps bulb 1 settings, list padded', s.bulbs.list[ 0 ].lumens === 640 && s.bulbs.list.length === 6 );
+ok( 'v1 gets ribs/weave off, skin on, tone mapping', ! s.ribs.enabled && ! s.weave.enabled && s.shade.skin === true && s.render.toneMapping === 'Neutral' );
+ok( 'v1 gets PH off, floor mount', ! s.ph.enabled && s.ph.list.length === 5 && s.mount.type === 'floor' );
+
+s = await load( v2 );
+ok( 'v2 keeps ribs and floor height', s.ribs.enabled && s.ribs.count === 30 && s.shade.mount === 1.1 );
+ok( 'v2 gets PH off, floor mount, shield/cone defaults', ! s.ph.enabled && s.mount.type === 'floor' && s.ph.shield.diameter === 0.13 && s.ph.cone.enabled );
+
+s = await load( v3 );
+ok( 'v3 round-trips PH tiers, per-tier finish, shield, cone', s.ph.enabled && s.ph.tiers === 4 && s.ph.list[ 2 ].color === '#abcdef' && s.ph.shield.diameter === 0.17 && ! s.ph.cone.enabled );
+ok( 'v3 round-trips mount', JSON.stringify( s.mount ) === JSON.stringify( v3.mount ) );
+const exported = await page.evaluate( () => JSON.stringify( window.lucitela.state ) );
+ok( 'export after reload equals the imported design', JSON.stringify( JSON.parse( exported ) ) === JSON.stringify( s ) );
+
+const partial = structuredClone( v3 );
+delete partial.ph.shield.depth; delete partial.ph.list;
+s = await load( partial );
+ok( 'partial nested sections fill in defaults', s.ph.shield.depth === 0.03 && s.ph.shield.diameter === 0.17 && s.ph.list.length === 5 );
+
+await page.evaluate( () => localStorage.clear() );
+console.log( checks.join( '\n' ) );
+console.log( errors.length ? 'ERRORS:\n' + errors.join( '\n' ) : 'no page errors' );
+await browser.close();
+if ( errors.length || checks.some( c => c.startsWith( 'FAIL' ) ) ) process.exit( 1 );

@@ -1,5 +1,6 @@
 import GUI from 'lil-gui';
-import { FORM_PRESETS, MATERIAL_PRESETS, LOOKS, STICK_MATERIALS, defaultRibs, defaultWeave } from './presets.js';
+import { FORM_PRESETS, MATERIAL_PRESETS, LOOKS, STICK_MATERIALS, PH_FINISHES, defaultRibs, defaultWeave, defaultPH } from './presets.js';
+import { tierCount } from './ph.js';
 import { weaveOpenness } from './structure.js';
 import { MAX_BULBS } from './lamp.js';
 import { kelvinToLinearRGB } from './kelvin.js';
@@ -32,10 +33,21 @@ export function buildGui( state, cb ) {
 		Object.assign( state.ribs, defaultRibs(), look.ribs );
 		Object.assign( state.weave, defaultWeave(), look.weave );
 		state.shade.skin = look.skin ?? true;
+		const ph = defaultPH();
+		Object.assign( state.ph, ph, look.ph, {
+			shield: { ...ph.shield, ...look.ph?.shield },
+			cone: { ...ph.cone, ...look.ph?.cone },
+			list: ( look.ph?.list ?? ph.list ).map( t => ( { ...t } ) ),
+		} );
+		if ( look.mount ) Object.assign( state.mount, look.mount );
 		const { kelvin, lumens, ...rest } = look.bulbs;
 		Object.assign( state.bulbs, rest, { kelvin, lumens } );
 		state.bulbs.list.forEach( b => Object.assign( b, { kelvin, lumens, on: true } ) );
 		rebuildBulbFolders();
+		rebuildTierFolders();
+		// PH tiers replace the shade, so show their controls instead of the shade's.
+		for ( const f of [ fs, fm ] ) f.open( ! state.ph.enabled );
+		fph.open( state.ph.enabled );
 		if ( state.ribs.enabled ) fr2.open();
 		if ( state.weave.enabled ) fw.open();
 		refresh();
@@ -62,7 +74,16 @@ export function buildGui( state, cb ) {
 	fs.add( state.shade, 'pleatDepth', 0, 0.15, 0.002 ).name( 'pleat depth' ).onChange( change );
 	fs.add( state.shade, 'sides', 0, 12, 1 ).name( 'facets (0 = round)' ).onChange( change );
 	fs.add( state.shade, 'thickness', 0.3, 8, 0.1 ).name( 'wall thickness (mm)' ).onChange( change );
-	fs.add( state.shade, 'mount', 0.6, 1.6, 0.01 ).name( 'mount height (m)' ).onChange( change );
+
+	// Mount
+	const fmt = gui.addFolder( 'Mount' );
+	fmt.add( state.mount, 'type', [ 'floor', 'pendant' ] ).name( 'mount type' ).onChange( change );
+	fmt.add( state.shade, 'mount', 0.6, 1.6, 0.01 ).name( 'floor lamp height (m)' ).onChange( change );
+	fmt.add( state.mount, 'drop', 0.15, 1.9, 0.01 ).name( 'pendant drop (m)' ).onChange( change );
+	fmt.add( state.mount, 'suspension', [ 'cord', 'rod' ] ).onChange( change );
+	fmt.add( state.mount, 'canopy', 0.05, 0.3, 0.005 ).name( 'canopy diameter (m)' ).onChange( change );
+	fmt.addColor( state.mount, 'cordColor' ).name( 'cord colour' ).onChange( change );
+	fmt.close();
 
 	// Material
 	const fm = gui.addFolder( 'Shade · material' );
@@ -145,6 +166,78 @@ export function buildGui( state, cb ) {
 	fw.add( openness, 'value' ).name( 'openness' ).disable().listen();
 	stickMaterial( fw, state.weave );
 	fw.close();
+
+	// PH layered reflectors
+	const finishControls = ( folder, target ) => {
+
+		folder.add( target, 'preset', Object.keys( PH_FINISHES ) ).name( 'finish' ).onChange( name => {
+
+			Object.assign( target, PH_FINISHES[ name ] );
+			refresh();
+			change();
+
+		} );
+		folder.addColor( target, 'color' ).onChange( change );
+		folder.add( target, 'roughness', 0, 1, 0.01 ).onChange( change );
+		folder.add( target, 'metalness', 0, 1, 0.01 ).onChange( change );
+		folder.add( target, 'translucency', 0, 1, 0.01 ).onChange( change );
+
+	};
+
+	const fph = gui.addFolder( 'PH · layered reflectors' );
+	fph.add( state.ph, 'enabled' ).name( 'PH tiers (replace shade)' ).onChange( change );
+	fph.add( state.ph, 'tiers', 1, 5, 1 ).name( 'tiers' ).onChange( () => {
+
+		rebuildTierFolders();
+		change();
+
+	} );
+	fph.add( state.ph, 'diameter', 0.15, 0.8, 0.005 ).name( 'top tier diameter (m)' ).onChange( change );
+	fph.add( state.ph, 'taper', 0.4, 1, 0.01 ).name( 'diameter ratio per tier' ).onChange( change );
+	fph.add( state.ph, 'depth', 0.02, 0.25, 0.001 ).name( 'tier depth (m)' ).onChange( change );
+	fph.add( state.ph, 'curvature', 0.6, 4, 0.01 ).name( 'curvature (1 = cone)' ).onChange( change );
+	fph.add( state.ph, 'spacing', 0, 0.15, 0.001 ).name( 'tier spacing (m)' ).onChange( change );
+	fph.add( state.ph, 'opening', 0.2, 0.8, 0.01 ).name( 'inner opening ratio' ).onChange( change );
+	fph.add( state.ph, 'thickness', 0.5, 5, 0.1 ).name( 'wall thickness (mm)' ).onChange( change );
+	fph.add( state.ph, 'whiteUndersides' ).name( 'matte white undersides' ).onChange( change );
+	fph.add( state.ph, 'finish', Object.keys( PH_FINISHES ) ).name( 'finish · all tiers' ).onChange( name => {
+
+		state.ph.list.forEach( t => Object.assign( t, PH_FINISHES[ name ], { preset: name } ) );
+		refresh();
+		change();
+
+	} );
+	const fsh = fph.addFolder( 'Bottom glare shield' );
+	fsh.add( state.ph.shield, 'enabled' ).name( 'glare shield bowl' ).onChange( change );
+	fsh.add( state.ph.shield, 'diameter', 0.04, 0.3, 0.005 ).name( 'diameter (m)' ).onChange( change );
+	fsh.add( state.ph.shield, 'depth', 0, 0.08, 0.001 ).name( 'bowl depth (m)' ).onChange( change );
+	fsh.add( state.ph.shield, 'offset', 0, 0.12, 0.001 ).name( 'below bulb (m)' ).onChange( change );
+	finishControls( fsh, state.ph.shield );
+	fsh.close();
+	const fco = fph.addFolder( 'Inner reflector cone' );
+	fco.add( state.ph.cone, 'enabled' ).name( 'reflector cone' ).onChange( change );
+	fco.add( state.ph.cone, 'diameter', 0.05, 0.3, 0.005 ).name( 'diameter (m)' ).onChange( change );
+	fco.add( state.ph.cone, 'height', 0.01, 0.12, 0.001 ).name( 'height (m)' ).onChange( change );
+	finishControls( fco, state.ph.cone );
+	fco.close();
+	let tierFolders = [];
+	function rebuildTierFolders() {
+
+		tierFolders.forEach( f => f.destroy() );
+		tierFolders = [];
+		for ( let i = 0; i < tierCount( state.ph ); i ++ ) {
+
+			const f = fph.addFolder( `Tier ${ i + 1 }${ i === 0 ? ' (top)' : '' }` );
+			finishControls( f, state.ph.list[ i ] );
+			f.close();
+			tierFolders.push( f );
+
+		}
+
+	}
+
+	rebuildTierFolders();
+	fph.close();
 
 	// Bulbs
 	const fb = gui.addFolder( 'Light sources' );

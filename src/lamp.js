@@ -6,10 +6,56 @@ import { buildShadeGeometry, shadeRadius, getWeaveNormalMap, drawPerforation, ma
 import { lightColor } from './kelvin.js';
 import { PhysicalSpotLight } from 'three-gpu-pathtracer';
 import { buildRibsGeometry, buildWeaveGeometry, drawStructureShadowMask } from './structure.js';
-import { CanvasTexture, NoColorSpace, BufferGeometry, MeshBasicMaterial, GreaterDepth } from 'three';
+import { CanvasTexture, NoColorSpace, BufferGeometry, BufferAttribute, ShaderMaterial, GreaterDepth, SpotLight } from 'three';
+import { phLayout, tierProfile, shieldProfile, revolveShell, phCoverage, tierCount, MAX_TIERS } from './ph.js';
+import { ROOM } from './room.js';
 
 export const MAX_BULBS = 6;
 const _c = new Color();
+
+// One geometry per material group, sharing the vertex attributes.
+function splitGroups( geometry ) {
+
+	return geometry.groups.map( ( { start, count } ) => {
+
+		const part = new BufferGeometry();
+		for ( const key in geometry.attributes ) part.setAttribute( key, geometry.attributes[ key ] );
+		const index = geometry.index
+			? geometry.index.array.slice( start, start + count )
+			: Uint32Array.from( { length: count }, ( _, i ) => start + i );
+		part.setIndex( new BufferAttribute( index, 1 ) );
+		return part;
+
+	} );
+
+}
+
+// A two-sided shell (shade wall, PH tier) as two single-material meshes. The path
+// tracer's scene generator (three-gpu-pathtracer 0.0.28) ignores per-mesh material groups:
+// it gives each mesh one material slot yet lists every entry of a material array, so a
+// multi-material mesh shifts the materials of all meshes merged after it. Merge order
+// follows the meshes' random uuids, so which surfaces got the wrong (often the black
+// hardware) material changed from one page load to the next.
+function shellPair( matA, matB ) {
+
+	const shell = new Group();
+	shell.a = new Mesh( new BufferGeometry(), matA );
+	shell.b = new Mesh( new BufferGeometry(), matB );
+	shell.mats = [ matA, matB ];
+	shell.add( shell.a, shell.b );
+	shell.setGeometry = geometry => {
+
+		shell.a.geometry.dispose();
+		shell.b.geometry.dispose();
+		const [ a, b ] = geometry.groups.length ? splitGroups( geometry ) : [ geometry, new BufferGeometry() ];
+		shell.a.geometry = a;
+		shell.b.geometry = b;
+
+	};
+
+	return shell;
+
+}
 
 export function createLamp() {
 
@@ -28,10 +74,36 @@ export function createLamp() {
 	group.add( rods );
 	const rodGeo = new CylinderGeometry( 0.0035, 0.0035, 1, 8 );
 
+	// Pendant hardware: ceiling canopy, suspension cord or rod, and a stem from the PH top cap
+	// down to the socket.
+	const cordMat = new MeshStandardMaterial( { color: '#1b1a19', roughness: 0.75 } );
+	const unitCyl = new CylinderGeometry( 1, 1, 1, 32 );
+	const canopy = new Mesh( unitCyl, cordMat );
+	const cord = new Mesh( new CylinderGeometry( 1, 1, 1, 12 ), cordMat );
+	const stem = new Mesh( rodGeo, metal );
+	group.add( canopy, cord, stem );
+
+	// PH tiers: each tier, the glare shield and the reflector cone is a shell with two
+	// materials, [ top / bowl inside, underside / bowl outside ].
+	const phGroup = new Group();
+	group.add( phGroup );
+	const shell = () => shellPair( new MeshPhysicalMaterial( { side: DoubleSide } ), new MeshPhysicalMaterial( { side: DoubleSide } ) );
+	const tierMeshes = Array.from( { length: MAX_TIERS }, shell );
+	const shieldMesh = shell();
+	const coneMesh = shell();
+	const topCap = new Mesh( unitCyl, tierMeshes[ 0 ].mats[ 0 ] );
+	const struts = new Group();
+	phGroup.add( ...tierMeshes, shieldMesh, coneMesh, topCap, struts );
+
+	// Preview-only stand-in for the light a PH stack bounces down off its undersides.
+	const bounce = new SpotLight( '#fff', 0, 0, Math.PI * 0.42, 1, 2 );
+	bounce.castShadow = false;
+	group.add( bounce, bounce.target );
+
 	// Shade: group 0 = outer wall + rims, group 1 = inner wall (lining).
 	const outerMat = new MeshPhysicalMaterial( { side: DoubleSide } );
 	const innerMat = new MeshPhysicalMaterial( { side: DoubleSide } );
-	const shade = new Mesh( buildShadeGeometry( { height: 0.3, topRadius: 0.2, bottomRadius: 0.2, curve: 1, bulge: 0, pleats: 0, pleatDepth: 0, sides: 0, thickness: 1.5 } ), [ outerMat, innerMat ] );
+	const shade = shellPair( outerMat, innerMat );
 	group.add( shade );
 
 	// Stick structures: ribs/rings and basket weave, each one merged mesh with its own material.
@@ -42,8 +114,30 @@ export function createLamp() {
 	const weaveMesh = new Mesh( new BufferGeometry(), weaveMat );
 	// Preview-only: rib silhouettes seen through the glowing skin (drawn only where the ribs
 	// are behind other surfaces). The path tracer gets the real occlusion instead.
-	const ribsGhost = new Mesh( ribsMesh.geometry, new MeshBasicMaterial( {
-		color: '#1a140e', transparent: true, opacity: 0.5, depthFunc: GreaterDepth, depthWrite: false,
+	// Only ribs on the camera-facing side of the skin qualify: ribs on the far wall or the
+	// opposite cap are behind two layers of skin and must not draw through the near one.
+	const ribsGhost = new Mesh( ribsMesh.geometry, new ShaderMaterial( {
+		uniforms: { color: { value: new Color( '#1a140e' ) }, opacity: { value: 0.3 } },
+		vertexShader: /* glsl */`
+			attribute vec3 skinNormal;
+			varying vec3 vSkinNormal;
+			varying vec3 vWorld;
+			void main() {
+				vec4 world = modelMatrix * vec4( position, 1.0 );
+				vWorld = world.xyz;
+				vSkinNormal = mat3( modelMatrix ) * skinNormal;
+				gl_Position = projectionMatrix * viewMatrix * world;
+			}`,
+		fragmentShader: /* glsl */`
+			uniform vec3 color;
+			uniform float opacity;
+			varying vec3 vSkinNormal;
+			varying vec3 vWorld;
+			void main() {
+				if ( dot( vSkinNormal, cameraPosition - vWorld ) <= 0.0 ) discard;
+				gl_FragColor = vec4( color, opacity );
+			}`,
+		transparent: true, depthFunc: GreaterDepth, depthWrite: false,
 	} ) );
 	ribsGhost.renderOrder = 10;
 	group.add( ribsMesh, weaveMesh, ribsGhost );
@@ -105,6 +199,7 @@ export function createLamp() {
 	} );
 
 	ribsGhost.castShadow = ribsGhost.receiveShadow = false;
+	topCap.castShadow = true;
 
 	const _d = new Vector3(), _q = new Quaternion(), _up = new Vector3( 0, 1, 0 );
 	function placeRod( mesh, from, to ) {
@@ -118,7 +213,88 @@ export function createLamp() {
 
 	}
 
-	let lastGeomKey = '', lastPerfKey = '', lastRibsKey = '', lastWeaveKey = '', lastMaskKey = '';
+	// Preview reflection probe for metals (see setEnvironment); the path tracer traces the
+	// real surroundings instead.
+	let envTexture = null, envMode = 'Preview';
+	function applyEnvironment() {
+
+		group.traverse( o => {
+
+			if ( ! o.isMesh ) return;
+			for ( const mat of Array.isArray( o.material ) ? o.material : [ o.material ] ) {
+
+				if ( ! mat.isMeshStandardMaterial ) continue;
+				const want = envMode === 'Preview' && mat.metalness > 0 ? envTexture : null;
+				if ( mat.envMap !== want ) {
+
+					mat.envMap = want;
+					mat.needsUpdate = true;
+
+				}
+
+			}
+
+		} );
+
+	}
+
+	function setEnvironment( texture ) {
+
+		envTexture = texture;
+		applyEnvironment();
+
+	}
+
+	let lastGeomKey = '', lastPerfKey = '', lastRibsKey = '', lastWeaveKey = '', lastMaskKey = '', lastPHKey = '', lastPlaceKey = '';
+
+	function setVisible( obj, v, changes ) {
+
+		if ( obj.visible !== v ) {
+
+			obj.visible = v;
+			changes.geometry = true;
+
+		}
+
+	}
+
+	// A PH finish on a shell: side A gets the finish; side B (a tier's underside, which
+	// faces the bulb) turns matte white for opaque finishes when `white` is set.
+	function applyFinish( [ a, b ], f, thick, white ) {
+
+		for ( const mat of [ a, b ] ) applyStickMaterial( mat, f );
+		for ( const mat of [ a, b ] ) {
+
+			mat.thickness = f.translucency > 0 ? thick : 0;
+			mat.attenuationDistance = f.translucency > 0 ? thick / 1.5 : Infinity;
+
+		}
+
+		if ( white && f.translucency === 0 ) {
+
+			b.color.set( '#f2efe8' );
+			b.roughness = 0.8;
+			b.metalness = 0;
+
+		}
+
+	}
+
+	function placeStrut( k, from, to ) {
+
+		while ( struts.children.length <= k ) {
+
+			const m = new Mesh( rodGeo, metal );
+			m.castShadow = true;
+			struts.add( m );
+
+		}
+
+		const m = struts.children[ k ];
+		placeRod( m, from, to );
+		m.scale.x = m.scale.z = 0.6;
+
+	}
 
 	function applyStickMaterial( mat, m ) {
 
@@ -137,27 +313,29 @@ export function createLamp() {
 	function update( state, mode ) {
 
 		const s = state.shade, m = state.material, ln = state.lining, pf = state.perforation, bs = state.bulbs;
+		const ph = state.ph, mt = state.mount;
 		const changes = { geometry: false, materials: true, lights: true };
 		const thick = s.thickness / 1000;
+		const isPH = ph.enabled;
+		const pendant = mt.type === 'pendant';
+		const layout = isPH ? phLayout( ph, bs, ! pendant ) : null;
+		// Body frame: y of the body's lowest point. Floor lamps stand it at `mount`;
+		// pendants hang its top `drop` below the ceiling.
+		const bodyH = isPH ? layout.height : s.height;
+		const bodyY = pendant ? Math.max( 0.3, ROOM.height - mt.drop - bodyH ) : s.mount;
 
 		const geomKey = JSON.stringify( s );
 		if ( geomKey !== lastGeomKey ) {
 
-			shade.geometry.dispose();
-			shade.geometry = buildShadeGeometry( s );
+			shade.setGeometry( buildShadeGeometry( s ) );
 			lastGeomKey = geomKey;
 			changes.geometry = true;
 
 		}
 
-		shade.position.y = s.mount;
+		shade.position.y = bodyY;
 		const skin = s.skin !== false;
-		if ( shade.visible !== skin ) {
-
-			shade.visible = skin;
-			changes.geometry = true;
-
-		}
+		setVisible( shade, skin && ! isPH, changes );
 
 		// Ribs and weave
 		const rb = state.ribs, wv = state.weave;
@@ -166,7 +344,6 @@ export function createLamp() {
 
 			ribsMesh.geometry.dispose();
 			ribsMesh.geometry = rb.enabled ? buildRibsGeometry( s, rb, skin ) : new BufferGeometry();
-			ribsMesh.visible = rb.enabled;
 			ribsGhost.geometry = ribsMesh.geometry;
 			lastRibsKey = ribsKey;
 			changes.geometry = true;
@@ -178,13 +355,77 @@ export function createLamp() {
 
 			weaveMesh.geometry.dispose();
 			weaveMesh.geometry = wv.enabled ? buildWeaveGeometry( s, wv, skin ) : new BufferGeometry();
-			weaveMesh.visible = wv.enabled;
 			lastWeaveKey = weaveKey;
 			changes.geometry = true;
 
 		}
 
-		ribsMesh.position.y = weaveMesh.position.y = s.mount;
+		setVisible( ribsMesh, rb.enabled && ! isPH, changes );
+		setVisible( weaveMesh, wv.enabled && ! isPH, changes );
+		ribsMesh.position.y = weaveMesh.position.y = ribsGhost.position.y = bodyY;
+
+		// PH tiers
+		setVisible( phGroup, isPH, changes );
+		const phThick = ph.thickness / 1000;
+		if ( isPH ) {
+
+			const n = tierCount( ph );
+			const phKey = JSON.stringify( [ ph.tiers, ph.diameter, ph.taper, ph.depth, ph.curvature, ph.spacing, ph.opening, ph.thickness, ph.shield, ph.cone, bs.height, bs.size, pendant ] );
+			if ( phKey !== lastPHKey ) {
+
+				layout.tiers.forEach( ( t, i ) => {
+
+					tierMeshes[ i ].setGeometry( revolveShell( tierProfile( t ), phThick ) );
+
+				} );
+				shieldMesh.setGeometry( layout.shield ? revolveShell( shieldProfile( layout.shield ), phThick, 96 ) : new BufferGeometry() );
+				coneMesh.setGeometry( layout.cone ? revolveShell( tierProfile( layout.cone, 8 ), phThick, 96 ) : new BufferGeometry() );
+
+				// Top cap (cord entry) and three brackets per gap holding each tier to the one
+				// above, plus the glare shield hung from the lowest tier.
+				const t0 = layout.tiers[ 0 ];
+				topCap.scale.set( t0.rIn + 0.006, 0.035, t0.rIn + 0.006 );
+				topCap.position.y = t0.yTop + 0.0175 - phThick;
+				let k = 0;
+				for ( let a = 0; a < 3; a ++ ) {
+
+					const phi = a * Math.PI * 2 / 3 + Math.PI / 6;
+					const at = ( r, y ) => new Vector3( Math.cos( phi ) * r, y, Math.sin( phi ) * r );
+					for ( let i = 1; i < n; i ++ ) {
+
+						const up = layout.tiers[ i - 1 ], lo = layout.tiers[ i ];
+						const r = Math.max( lo.rIn + 0.004, up.rIn + 0.004 );
+						const yUp = up.yTop - up.depth * Math.pow( Math.min( 1, ( r - up.rIn ) / ( up.rRim - up.rIn ) ), up.curvature ) - phThick;
+						placeStrut( k ++, at( r, yUp ), at( lo.rIn + 0.004, lo.yTop - phThick ) );
+
+					}
+
+					if ( layout.shield ) {
+
+						const lo = layout.tiers[ n - 1 ];
+						placeStrut( k ++, at( layout.shield.rRim - 0.004, layout.shield.yRim ), at( lo.rIn + 0.004, lo.yTop - phThick ) );
+
+					}
+
+				}
+
+				struts.children.forEach( ( c, i ) => ( c.visible = i < k ) );
+				lastPHKey = phKey;
+				changes.geometry = true;
+
+			}
+
+			tierMeshes.forEach( ( mesh, i ) => setVisible( mesh, i < n, changes ) );
+			setVisible( shieldMesh, !! layout.shield, changes );
+			setVisible( coneMesh, !! layout.cone, changes );
+			for ( let i = 0; i < n; i ++ ) applyFinish( tierMeshes[ i ].mats, ph.list[ i ], phThick, ph.whiteUndersides );
+			// A bowl's side A is its inside, which faces the bulb: the white goes there.
+			applyFinish( [ shieldMesh.mats[ 1 ], shieldMesh.mats[ 0 ] ], ph.shield, phThick, ph.whiteUndersides );
+			applyFinish( coneMesh.mats, ph.cone, phThick, false );
+
+		}
+
+		phGroup.position.y = bodyY;
 		applyStickMaterial( ribsMat, rb );
 		applyStickMaterial( weaveMat, wv );
 
@@ -259,8 +500,10 @@ export function createLamp() {
 
 		// Bulbs
 		const n = bs.count;
-		const bulbCenterY = s.mount + s.height * bs.height;
-		const hubY = bulbCenterY - bs.size - 0.04;
+		const bulbCenterY = bodyY + ( isPH ? layout.bulbY : s.height * bs.height );
+		// Floor lamps hold the socket under the bulb; pendants hang the bulb below it.
+		const up = pendant ? 1 : - 1;
+		const hubY = bulbCenterY + up * ( bs.size + 0.04 + ( n > 1 ? bs.stagger / 2 : 0 ) );
 		let totalCd = 0;
 		const avgColor = new Color( 0, 0, 0 );
 		for ( let i = 0; i < MAX_BULBS; i ++ ) {
@@ -277,8 +520,10 @@ export function createLamp() {
 			if ( ! present ) continue;
 
 			const y = bulbCenterY + ( n > 1 ? ( i % 2 ? bs.stagger : - bs.stagger ) / 2 : 0 );
-			const t = ( y - s.mount ) / s.height;
-			const innerR = shadeRadius( { ...s, pleatDepth: 0 }, Math.min( Math.max( t, 0 ), 1 ), 0 ) - thick;
+			const t = ( y - bodyY ) / s.height;
+			const innerR = isPH
+				? ( layout.shield ? layout.shield.rRim : layout.tiers[ layout.tiers.length - 1 ].rIn ) * 0.8
+				: shadeRadius( { ...s, pleatDepth: 0 }, Math.min( Math.max( t, 0 ), 1 ), 0 ) - thick;
 			const ring = n > 1 ? Math.max( 0, Math.min( bs.ringRadius, innerR - bs.size - 0.02 ) ) : 0;
 			const phi = ( i / n ) * Math.PI * 2 + Math.PI / 4;
 			const pos = new Vector3( Math.cos( phi ) * ring, y, Math.sin( phi ) * ring );
@@ -295,8 +540,8 @@ export function createLamp() {
 			b.diffuse.position.copy( pos );
 			b.glass.position.copy( pos );
 			b.glass.scale.setScalar( bs.size );
-			b.socket.position.set( pos.x, pos.y - bs.size - 0.018, pos.z );
-			placeRod( b.arm, new Vector3( 0, hubY, 0 ), new Vector3( pos.x, pos.y - bs.size - 0.04, pos.z ) );
+			b.socket.position.set( pos.x, pos.y + up * ( bs.size + 0.018 ), pos.z );
+			placeRod( b.arm, new Vector3( 0, hubY, 0 ), new Vector3( pos.x, pos.y + up * ( bs.size + 0.04 ), pos.z ) );
 
 			const color = lightColor( cfg.kelvin, state.render.whiteBalance, _c );
 			const candela = cfg.lumens / ( 4 * Math.PI );
@@ -323,20 +568,53 @@ export function createLamp() {
 
 		}
 
+		setVisible( base, ! pendant, changes );
+		setVisible( pole, ! pendant, changes );
 		pole.position.y = ( 0.028 + hubY ) / 2;
 		pole.scale.y = hubY - 0.028;
 		hub.position.y = hubY;
 
+		// Pendant suspension: canopy on the ceiling, then a cord or rod down to the hub
+		// (shades) or the PH top cap, which a stem joins to the hub.
+		setVisible( canopy, pendant, changes );
+		setVisible( cord, pendant, changes );
+		setVisible( stem, pendant && isPH, changes );
+		if ( pendant ) {
+
+			const rodMount = mt.suspension === 'rod';
+			cordMat.color.set( mt.cordColor );
+			canopy.material = rodMount ? metal : cordMat;
+			cord.material = rodMount ? metal : cordMat;
+			canopy.scale.set( mt.canopy / 2, 0.03, mt.canopy / 2 );
+			canopy.position.y = ROOM.height - 0.015;
+			const capTop = isPH ? bodyY + layout.tiers[ 0 ].yTop + 0.035 - phThick : hubY;
+			const r = rodMount ? 0.006 : 0.0025;
+			placeRod( cord, new Vector3( 0, ROOM.height - 0.03, 0 ), new Vector3( 0, capTop, 0 ) );
+			cord.scale.x = cord.scale.z = r;
+			if ( isPH ) placeRod( stem, new Vector3( 0, capTop - 0.035, 0 ), new Vector3( 0, hubY, 0 ) );
+
+		}
+
 		// Spider: three rods from the hub to the top rim.
 		while ( rods.children.length < 3 ) rods.add( new Mesh( rodGeo, metal ) );
+		setVisible( rods, ! isPH, changes );
 		const topR = shadeRadius( { ...s, pleatDepth: 0 }, 1, 0 ) - thick - 0.004;
 		rods.children.forEach( ( rod, k ) => {
 
 			const a = k * Math.PI * 2 / 3 + Math.PI / 4 + Math.PI / 3;
-			placeRod( rod, new Vector3( 0, hubY, 0 ), new Vector3( Math.cos( a ) * topR, s.mount + s.height - 0.006, Math.sin( a ) * topR ) );
+			placeRod( rod, new Vector3( 0, hubY, 0 ), new Vector3( Math.cos( a ) * topR, bodyY + s.height - 0.006, Math.sin( a ) * topR ) );
 			rod.castShadow = true;
 
 		} );
+
+		// Moving meshes invalidates the path tracer's BVH, not just its materials.
+		const placeKey = JSON.stringify( [ bodyY, mt, bs.count, bs.ringRadius, bs.height, bs.stagger, bs.size ] );
+		if ( placeKey !== lastPlaceKey ) {
+
+			lastPlaceKey = placeKey;
+			changes.geometry = true;
+
+		}
 
 		// Preview-only approximation of light diffusing through the shade wall. The path
 		// tracer needs none of this; it transports light through the shell physically.
@@ -357,16 +635,50 @@ export function createLamp() {
 		const R = ln.enabled ? albedo : ( 1 - m.translucency * ( 1 - m.metalness ) ) * albedo;
 		changes.escape = skin ? Math.min( 1, ( open + ( 1 - open ) * T ) / ( 1 - ( 1 - open ) * R ) ) : 1;
 
+		// PH: the tiers intercept `cov` of the flux; their undersides send most of it on into
+		// the room (down and outwards), translucent tiers pass some straight through.
+		let phT = 0, cov = 0, underAlbedo = 0;
+		if ( isPH ) {
+
+			const nt = tierCount( ph );
+			cov = phCoverage( layout );
+			for ( let i = 0; i < nt; i ++ ) {
+
+				const f = ph.list[ i ];
+				const under = new Color( ph.whiteUndersides && f.translucency === 0 ? '#f2efe8' : f.color );
+				const a = 0.2126 * under.r + 0.7152 * under.g + 0.0722 * under.b;
+				const tt = f.translucency * f.translucency * ( 1 - f.metalness ) * Math.exp( - 1.5 );
+				underAlbedo += ( f.metalness > 0 && ! ph.whiteUndersides ? 0.85 : a * ( 1 - tt ) ) / nt;
+				phT += tt / nt;
+
+			}
+
+			changes.escape = Math.min( 1, ( 1 - cov ) + cov * ( phT + underAlbedo * 0.9 ) );
+
+		}
+
 		for ( let i = 0; i < n; i ++ ) {
 
 			const b = bulbs[ i ];
-			b.diffuse.color.copy( b.light.color ).multiply( tint );
-			b.diffuse.intensity = b.light.intensity * T * 0.8;
+			b.diffuse.color.copy( b.light.color ).multiply( isPH ? _c.set( '#fff' ) : tint );
+			b.diffuse.intensity = b.light.intensity * ( isPH ? phT * cov : T ) * 0.8;
+
+		}
+
+		bounce.visible = isPH && mode === 'Preview';
+		if ( isPH ) {
+
+			const lowest = layout.tiers[ layout.tiers.length - 1 ];
+			bounce.position.set( 0, bodyY + lowest.yRim - 0.01, 0 );
+			bounce.target.position.set( 0, 0, 0 );
+			bounce.color.copy( avgColor );
+			// Reflected flux leaves the stack roughly as a downward Lambertian lobe: I₀ = Φ / π.
+			bounce.intensity = totalCd * 4 * Math.PI * cov * underAlbedo * 0.75 / Math.PI;
 
 		}
 
 		// Ribs inside a glowing skin read as darker lines in the preview glow.
-		const useMask = mode === 'Preview' && skin && rb.enabled && rb.placement === 'inside';
+		const useMask = mode === 'Preview' && skin && rb.enabled && rb.placement === 'inside' && ! isPH;
 		if ( useMask ) {
 
 			const maskKey = ribsKey;
@@ -406,6 +718,27 @@ export function createLamp() {
 
 			}
 
+			// Translucent (opal) tiers glow from the light they pass.
+			if ( isPH ) {
+
+				const shells = [ ...layout.tiers.map( ( t, i ) => [ tierMeshes[ i ], t, ph.list[ i ] ] ) ];
+				if ( layout.shield ) shells.push( [ shieldMesh, layout.shield, ph.shield ] );
+				for ( const [ mesh, t, f ] of shells ) {
+
+					const tt = f.translucency * f.translucency * ( 1 - f.metalness ) * Math.exp( - 1.5 );
+					const rm = ( t.rIn + t.rRim ) / 2, dy = ( t.yRim ?? 0 ) - layout.bulbY;
+					const irr = totalCd / ( rm * rm + dy * dy );
+					for ( const mat of mesh.mats ) {
+
+						mat.emissive.copy( avgColor ).multiply( mat.color );
+						mat.emissiveIntensity = tt * irr / Math.PI * 0.3;
+
+					}
+
+				}
+
+			}
+
 		} else {
 
 			outerMat.emissive.setRGB( 0, 0, 0 );
@@ -413,13 +746,18 @@ export function createLamp() {
 			innerMat.emissive.setRGB( 0, 0, 0 );
 			ribsMat.emissive.setRGB( 0, 0, 0 );
 			weaveMat.emissive.setRGB( 0, 0, 0 );
+			for ( const mesh of [ ...tierMeshes, shieldMesh, coneMesh ] ) mesh.mats.forEach( mat => mat.emissive.setRGB( 0, 0, 0 ) );
 
 		}
 
+		envMode = mode;
+		applyEnvironment();
+		changes.center = new Vector3( 0, bodyY + bodyH / 2, 0 );
+		changes.radius = isPH ? ph.diameter / 2 : Math.max( s.topRadius, s.bottomRadius ) + Math.max( s.bulge, 0 );
 		return changes;
 
 	}
 
-	return { group, update, shade };
+	return { group, update, setEnvironment, shade, ribsMesh, weaveMesh, ribsGhost };
 
 }
