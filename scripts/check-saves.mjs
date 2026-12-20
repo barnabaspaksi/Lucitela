@@ -1,5 +1,5 @@
 // Saved-design compatibility check: node scripts/check-saves.mjs [url]
-// Loads hand-made v1–v4 saves and a v5 round trip through localStorage and checks that
+// Loads hand-made v1–v6 saves and a v7 round trip through localStorage and checks that
 // old values survive and newer settings get their defaults.
 import { chromium } from 'playwright';
 
@@ -37,11 +37,25 @@ v4.ph.enabled = true; v4.ph.sides = 6; v4.ph.list[ 1 ].diameter = 1.2; v4.ph.lis
 v4.ph.list[ 0 ].curvature = 1.4; v4.ribs.enabled = true; v4.weave.enabled = true;
 
 const v5 = structuredClone( current );
-v5.version = 5; v5.look = 'Pattypan'; v5.shade.form = 'Pattypan'; v5.shade.lobes = 12; v5.shade.lobeDepth = 0.18;
-v5.orbs.enabled = true; v5.orbs.count = 7; v5.orbs.stretch = 1.4; v5.orbs.preset = 'Frosted black';
+v5.version = 5; v5.look = 'Frosted constellation'; v5.orbs.enabled = true;
+v5.orbs.branches = 3; v5.orbs.levels = 2; v5.orbs.count = 7; v5.orbs.stretch = 1.4; v5.orbs.preset = 'Frosted black'; v5.orbs.color = '#141312';
+
+const v5patty = structuredClone( current );
+v5patty.version = 5; v5patty.look = 'Pattypan'; v5patty.shade.form = 'Pattypan'; v5patty.shade.lobes = 12; v5patty.shade.lobeDepth = 0.18;
+
+const v6 = structuredClone( current );
+v6.version = 6; v6.orbs.enabled = true; v6.orbs.branches = 5; v6.orbs.levels = 1; v6.orbs.count = 5; v6.orbs.stretch = 1.2;
+delete v6.mount.arms; delete v6.mount.armList;
+
+const v7 = structuredClone( current );
+v7.version = 7; v7.mount.arms = 3; v7.mount.armList[ 1 ].angle = 44; v7.mount.armList[ 1 ].bulge = 0.2;
 
 const saucerPendant = structuredClone( current );
 saucerPendant.version = 4; saucerPendant.look = 'Saucer pendant'; saucerPendant.shade.form = 'Saucer';
+
+const blackLook = structuredClone( current );
+blackLook.version = 5; blackLook.look = 'Black orb constellation'; blackLook.orbs.enabled = true;
+blackLook.orbs.preset = 'Frosted black'; blackLook.orbs.color = '#141312';
 
 async function load( saved ) {
 
@@ -68,7 +82,8 @@ ok( 'v2 gets PH off, floor mount, shield/cone defaults', ! s.ph.enabled && s.mou
 
 s = await load( v3 );
 ok( 'v3 round-trips PH tiers, per-tier finish, shield, cone', s.ph.enabled && s.ph.tiers === 4 && s.ph.list[ 2 ].color === '#abcdef' && s.ph.shield.diameter === 0.17 && ! s.ph.cone.enabled );
-ok( 'v3 round-trips mount', JSON.stringify( s.mount ) === JSON.stringify( v3.mount ) );
+ok( 'v3 round-trips mount', s.mount.type === v3.mount.type && s.mount.drop === v3.mount.drop && s.mount.suspension === v3.mount.suspension && s.mount.canopy === v3.mount.canopy && s.mount.cordColor === v3.mount.cordColor );
+ok( 'v3 mount without arms loads as a single arm', s.mount.arms === 1 );
 ok( 'v3 gets round tiers without shape overrides', s.ph.sides === 0 && s.ph.list.every( t => t.diameter === 1 && t.depth === 1 && t.curvature === 1 && t.sides === - 1 && t.offset === 0 ) );
 ok( 'v3 is upgraded to the current version', s.version === current.version );
 const exported = await page.evaluate( () => JSON.stringify( window.lucitela.state ) );
@@ -90,12 +105,33 @@ delete partial.ph.shield.depth; delete partial.ph.list;
 s = await load( partial );
 ok( 'partial nested sections fill in defaults', s.ph.shield.depth === 0.03 && s.ph.shield.diameter === 0.17 && s.ph.list.length === 5 );
 
+s = await load( v5patty );
+ok( 'v5 round-trips pattypan bumps', s.shade.lobes === 12 && s.shade.lobeDepth === 0.18 && s.shade.form === 'Pattypan' );
+
 s = await load( v5 );
-ok( 'v5 round-trips pattypan bumps and constellation', s.shade.lobes === 12 && s.shade.lobeDepth === 0.18 && s.orbs.enabled && s.orbs.count === 7 && s.orbs.stretch === 1.4 && s.orbs.preset === 'Frosted black' );
+ok( 'v5 constellation keeps stretch and remaps black orbs to dark frost', s.orbs.enabled && s.orbs.stretch === 1.4 && s.orbs.color === '#3a3834' && s.orbs.preset === 'Frosted' );
+ok( 'v5 constellation count matches every branch end', s.orbs.branches === 3 && s.orbs.levels === 2 && s.orbs.count === 6 );
 ok( 'v5 constellation builds orb geometry', await page.evaluate( () => window.lucitela.lamp.orbGroup.visible ) );
+ok( 'v5 constellation lights one orb per tip', await page.evaluate( async () => {
+
+	const { constellationLayout } = await import( '/src/orbs.js' );
+	const layout = constellationLayout( window.lucitela.state.orbs );
+	return layout.tips.length === layout.orbs.length && layout.orbs.length === window.lucitela.state.orbs.count;
+
+} ) );
+
+s = await load( v6 );
+ok( 'v6 round-trips a single-level constellation', s.orbs.enabled && s.orbs.branches === 5 && s.orbs.levels === 1 && s.orbs.count === 5 && s.orbs.stretch === 1.2 );
+ok( 'v6 mount without arms loads as a single arm', s.mount.arms === 1 );
+
+s = await load( v7 );
+ok( 'v7 round-trips three arms with angle and bulge', s.mount.arms === 3 && s.mount.armList[ 1 ].angle === 44 && s.mount.armList[ 1 ].bulge === 0.2 );
 
 s = await load( saucerPendant );
 ok( 'saved Saucer pendant remaps to Nelson saucer', s.look === 'Nelson saucer' && s.shade.form === 'Saucer' );
+
+s = await load( blackLook );
+ok( 'saved Black orb constellation loads as dark frosted', s.look === 'Frosted constellation' && s.orbs.color === '#3a3834' && s.orbs.preset === 'Frosted' );
 
 await page.evaluate( () => localStorage.clear() );
 console.log( checks.join( '\n' ) );

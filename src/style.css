@@ -90,6 +90,43 @@ html, body {
 	max-height: calc(100vh - 80px);
 }
 
+.fine-nav {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: wrap;
+	gap: 4px;
+	padding: 6px 6px 4px;
+	background: #221c16;
+	border-bottom: 1px solid #3a3028;
+}
+
+.fine-nav-btn {
+	width: 28px;
+	height: 28px;
+	border: 0;
+	border-radius: 4px;
+	background: #4a3d32;
+	color: #f6d7a2;
+	cursor: pointer;
+	padding: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: 0 0 28px;
+}
+
+.fine-nav-btn svg {
+	display: block;
+}
+
+.fine-nav-btn:hover {
+	background: #4a3d32;
+}
+
+.fine-nav-btn[hidden] {
+	display: none;
+}
+
 .kelvin-swatch {
 	width: 10px;
 	height: 10px;

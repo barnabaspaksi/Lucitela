@@ -1,9 +1,10 @@
 import GUI from 'lil-gui';
 import { FORM_PRESETS, MATERIAL_PRESETS, LOOKS, STICK_MATERIALS, PH_FINISHES, defaultRibs, defaultWeave, defaultPH } from './presets.js';
-import { defaultOrbs, ORB_FINISHES, MAX_ORBS } from './orbs.js';
+import { defaultOrbs, normalizeOrbs, MIN_ARMS, MAX_ARMS } from './orbs.js';
 import { tierCount, phLayout, tierSurface } from './ph.js';
 import { weaveOpenness, shadeSurface } from './structure.js';
 import { MAX_BULBS } from './lamp.js';
+import { MAX_MOUNT_ARMS, normalizeMountArms } from './arms.js';
 import { kelvinToLinearRGB } from './kelvin.js';
 
 const SINGLE = 'Single shade';
@@ -113,18 +114,35 @@ export function buildGui( state, cb ) {
 
 	// ---- General: constellation ----
 	const fOrbs = general.addFolder( 'Constellation' );
-	fOrbs.add( state.orbs, 'branches', 2, 4, 1 ).name( 'branches per split' ).onChange( change );
-	fOrbs.add( state.orbs, 'levels', 1, 3, 1 ).name( 'branching levels' ).onChange( change );
-	fOrbs.add( state.orbs, 'count', 1, MAX_ORBS, 1 ).name( 'orbs' ).onChange( change );
-	fOrbs.add( state.orbs, 'size', 0.03, 0.12, 0.002 ).name( 'orb radius (m)' ).onChange( change );
-	fOrbs.add( state.orbs, 'stretch', 0.7, 1.8, 0.01 ).name( 'ellipsoid stretch' ).onChange( change );
-	fOrbs.add( state.orbs, 'preset', Object.keys( ORB_FINISHES ) ).name( 'orb material' ).onChange( name => {
+	const syncOrbs = () => {
 
-		Object.assign( state.orbs, ORB_FINISHES[ name ] );
+		normalizeOrbs( state.orbs );
 		refresh();
 		change();
 
-	} );
+	};
+	fOrbs.add( state.orbs, 'branches', MIN_ARMS, MAX_ARMS, 1 ).name( 'arms' ).onChange( syncOrbs );
+	const split = {
+		get value() {
+
+			return state.orbs.levels >= 2 ? 'forked' : 'single';
+
+		},
+		set value( v ) {
+
+			state.orbs.levels = v === 'forked' ? 2 : 1;
+
+		},
+	};
+	fOrbs.add( split, 'value', [ 'single', 'forked' ] ).name( 'each arm' ).onChange( syncOrbs );
+	const orbCount = { get value() {
+
+		return `${ state.orbs.count } · one per branch end`;
+
+	} };
+	fOrbs.add( orbCount, 'value' ).name( 'orbs' ).disable().listen();
+	fOrbs.add( state.orbs, 'size', 0.03, 0.12, 0.002 ).name( 'orb radius (m)' ).onChange( change );
+	fOrbs.add( state.orbs, 'stretch', 0.7, 1.8, 0.01 ).name( 'ellipsoid stretch' ).onChange( change );
 	fOrbs.addColor( state.orbs, 'color' ).name( 'orb colour' ).onChange( change );
 
 	const fOrbsFine = fineGui.addFolder( 'Constellation' );
@@ -320,6 +338,13 @@ export function buildGui( state, cb ) {
 	);
 
 	const fmt = general.addFolder( 'Mount' );
+	const cArms = fmt.add( state.mount, 'arms', 1, MAX_MOUNT_ARMS, 1 ).name( 'arms' ).onChange( () => {
+
+		normalizeMountArms( state.mount );
+		rebuildArmFolders();
+		change();
+
+	} );
 	const cFloorHeight = fmt.add( state.shade, 'mount', 0.6, 1.6, 0.01 ).name( 'lamp height (m)' ).onChange( change );
 	const pendantCtrls = [
 		fmt.add( state.mount, 'drop', 0.15, 1.9, 0.01 ).name( 'drop from ceiling (m)' ).onChange( change ),
@@ -330,6 +355,26 @@ export function buildGui( state, cb ) {
 		fmtFine.add( state.mount, 'canopy', 0.05, 0.3, 0.005 ).name( 'canopy diameter (m)' ).onChange( change ),
 	);
 	const cCord = fmtFine.addColor( state.mount, 'cordColor' ).name( 'cord colour' ).onChange( change );
+
+	let armFolders = [];
+	function rebuildArmFolders() {
+
+		armFolders.forEach( f => f.destroy() );
+		armFolders = [];
+		if ( state.mount.arms < 2 ) return;
+		for ( let i = 0; i < state.mount.arms; i ++ ) {
+
+			const arm = state.mount.armList[ i ];
+			const f = fmt.addFolder( `Arm ${ i + 1 }` );
+			f.add( arm, 'angle', 8, 70, 1 ).name( 'angle (°)' ).onChange( change );
+			f.add( arm, 'bulge', 0, 0.35, 0.005 ).name( 'bulge (m)' ).onChange( change );
+			armFolders.push( f );
+
+		}
+
+	}
+
+	rebuildArmFolders();
 
 	const fb = general.addFolder( 'Light sources' );
 	const cBulbCount = fb.add( state.bulbs, 'count', 1, MAX_BULBS, 1 ).name( 'bulbs' ).onChange( () => {
@@ -448,7 +493,7 @@ export function buildGui( state, cb ) {
 		( look.ph?.list ?? ph.list ).forEach( ( t, i ) => Object.assign( state.ph.list[ i ], t ) );
 		const orbs = defaultOrbs();
 		Object.assign( state.orbs, orbs, look.orbs );
-		if ( look.orbs?.preset ) Object.assign( state.orbs, ORB_FINISHES[ look.orbs.preset ], { preset: look.orbs.preset } );
+		normalizeOrbs( state.orbs );
 		if ( look.mount ) Object.assign( state.mount, look.mount );
 		const { kelvin, lumens, ...rest } = look.bulbs;
 		Object.assign( state.bulbs, rest, { kelvin, lumens } );
@@ -503,6 +548,8 @@ export function buildGui( state, cb ) {
 		weaveCtrls.forEach( c => c.enable( state.weave.enabled ) );
 		cOpenness.show( state.weave.enabled );
 
+		cArms.show( ! orbs );
+		armFolders.forEach( f => f.show( ! orbs && state.mount.arms > 1 ) );
 		cFloorHeight.show( ! pendant );
 		pendantCtrls.forEach( c => c.show( pendant ) );
 		cCord.show( pendant );
@@ -518,12 +565,15 @@ export function buildGui( state, cb ) {
 		} );
 		bulbFolders.forEach( f => f.show( ! orbs ) );
 		ptCtrls.forEach( c => c.enable( state.render.mode === 'Path traced' ) );
+		fineGui.syncNav?.();
 
 	}
 
 	sync();
 	fShape.open();
 	fOrbs.open();
+	decorateFinePanel( fineGui );
+	sync();
 
 	const gui = {
 		controllersRecursive: () => panels.flatMap( p => p.controllersRecursive() ),
@@ -545,5 +595,64 @@ export function buildGui( state, cb ) {
 		sync,
 	};
 	return gui;
+
+}
+
+const svgIcon = d => `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="${ d }" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+const FINE_ICONS = {
+	Shape: svgIcon( 'M8 2.2 13.2 5.2v5.6L8 13.8 2.8 10.8V5.2Z' ),
+	Constellation: svgIcon( 'M8 2.4v3.2M8 10.4v3.2M2.4 8h3.2M10.4 8h3.2M4.2 4.2l2.2 2.2M9.6 9.6l2.2 2.2M11.8 4.2 9.6 6.4M6.4 9.6 4.2 11.8' ),
+	Material: svgIcon( 'M8 2.6a5.4 5.4 0 1 0 0 10.8A5.4 5.4 0 0 0 8 2.6Zm0 0c1.8 1.6 1.8 9.2 0 10.8M2.8 8h10.4' ),
+	'Glare shield & cone': svgIcon( 'M3 5.2h10L8 13.2Z' ),
+	'Ribs & rings': svgIcon( 'M4 3.2v9.6M8 3.2v9.6M12 3.2v9.6M3.2 6.2h9.6M3.2 9.8h9.6' ),
+	'Basket weave': svgIcon( 'M3 3h4v4H3Zm6 0h4v4H9ZM3 9h4v4H3Zm6 0h4v4H9Z' ),
+	Mount: svgIcon( 'M8 2.4v8.2M4.2 13.4h7.6M5.4 10.6h5.2' ),
+	'Light sources': svgIcon( 'M8 2.6v1.6M8 11.8v1.6M2.6 8h1.6M11.8 8h1.6M4.2 4.2l1.1 1.1M10.7 10.7l1.1 1.1M11.8 4.2l-1.1 1.1M5.3 10.7 4.2 11.8M8 5.4a2.6 2.6 0 1 0 0 5.2A2.6 2.6 0 0 0 8 5.4Z' ),
+	Room: svgIcon( 'M2.8 13.2V6.4L8 2.8l5.2 3.6v6.8H2.8Zm3.4 0V9.2h3.6v4' ),
+	Render: svgIcon( 'M8 3.2a4.8 4.8 0 1 0 0 9.6 4.8 4.8 0 0 0 0-9.6Zm0 0v9.6' ),
+};
+
+// Icon strip and folder titles so the fine-tuning panel can be scanned and jumped
+// without reading every heading. Hidden folders hide their icon too.
+function decorateFinePanel( fineGui ) {
+
+	const root = fineGui.domElement;
+	const nav = document.createElement( 'div' );
+	nav.className = 'fine-nav';
+	const title = root.querySelector( '.lil-title' );
+	title.after( nav );
+
+	const folders = () => fineGui.folders.filter( f => FINE_ICONS[ f._title ] );
+	const buttons = new Map();
+
+	for ( const folder of folders() ) {
+
+		const icon = FINE_ICONS[ folder._title ];
+		const btn = document.createElement( 'button' );
+		btn.type = 'button';
+		btn.className = 'fine-nav-btn';
+		btn.title = folder._title;
+		btn.setAttribute( 'aria-label', folder._title );
+		btn.innerHTML = icon;
+		btn.addEventListener( 'click', () => {
+
+			folder.open();
+			folder.domElement.scrollIntoView( { block: 'nearest' } );
+
+		} );
+		nav.appendChild( btn );
+		buttons.set( folder, btn );
+
+	}
+
+	const refreshNav = () => {
+
+		for ( const [ folder, btn ] of buttons ) btn.hidden = folder._hidden;
+
+	};
+
+	fineGui.syncNav = refreshNav;
+	refreshNav();
 
 }
