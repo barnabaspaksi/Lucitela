@@ -1,0 +1,16 @@
+schema_version = "1.0.0"
+
+id = "lucitela"
+version = "0.1.0"
+name = "Lucitela"
+tagline = "Import, edit, render and export Lucitela lamp designs"
+maintainer = "Lucitela contributors"
+type = "add-on"
+website = "https://github.com/barnabaspaksi/Lucitela"
+tags = ["Import-Export", "Lighting", "Material"]
+
+blender_version_min = "4.2.0"
+license = ["SPDX:GPL-3.0-or-later"]
+
+[permissions]
+files = "Import and export Lucitela design and glTF files"
