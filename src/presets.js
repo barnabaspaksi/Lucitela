@@ -1,4 +1,4 @@
-import { defaultOrbs, ORB_FINISHES } from './orbs.js';
+import { defaultOrbs } from './orbs.js';
 
 export const FORM_PRESETS = {
 	Drum: { height: 0.32, topRadius: 0.2, bottomRadius: 0.2, curve: 1, bulge: 0, pleats: 0, pleatDepth: 0, sides: 0, lobes: 0, lobeDepth: 0 },
@@ -95,7 +95,14 @@ export function defaultPH() {
 
 export function defaultMount() {
 
-	return { type: 'floor', drop: 0.85, suspension: 'cord', canopy: 0.12, cordColor: '#1b1a19' };
+	return {
+		type: 'floor', drop: 0.85, suspension: 'cord', canopy: 0.12, cordColor: '#1b1a19',
+		arms: 1, armList: [
+			{ angle: 32, bulge: 0.14, yaw: 0 },
+			{ angle: 32, bulge: 0.14, yaw: 120 },
+			{ angle: 32, bulge: 0.14, yaw: 240 },
+		],
+	};
 
 }
 
@@ -156,15 +163,9 @@ export const LOOKS = {
 	},
 	'Frosted constellation': {
 		form: 'Drum', material: 'Frosted glass', lining: NO_LINING, perforation: NO_PERF,
-		orbs: { enabled: true, branches: 3, levels: 2, spread: 52, length: 0.24, count: 9, size: 0.055, stretch: 1.15, preset: 'Frosted white' },
+		orbs: { enabled: true, branches: 4, levels: 2, spread: 52, length: 0.24, count: 8, size: 0.055, stretch: 1.15, color: '#f4f1ea' },
 		bulbs: { count: 1, kelvin: 2700, lumens: 280, size: 0.018 },
 		mount: { type: 'pendant', drop: 0.72, suspension: 'rod', cordColor: '#2a2622' },
-	},
-	'Black orb constellation': {
-		form: 'Drum', material: 'Frosted glass', lining: NO_LINING, perforation: NO_PERF,
-		orbs: { enabled: true, branches: 3, levels: 2, spread: 54, length: 0.25, count: 9, size: 0.052, stretch: 1.35, preset: 'Frosted black' },
-		bulbs: { count: 1, kelvin: 2400, lumens: 260, size: 0.016 },
-		mount: { type: 'pendant', drop: 0.7, suspension: 'rod', cordColor: '#1b1a19' },
 	},
 	'PH 5 classic': {
 		form: 'Drum', material: 'Rice paper', lining: NO_LINING, perforation: NO_PERF,
@@ -216,7 +217,7 @@ export const LOOKS = {
 export function defaultState() {
 
 	return {
-		version: 5,
+		version: 7,
 		look: 'Paper drum',
 		render: { mode: 'Preview', exposure: 0.16, toneMapping: 'Neutral', whiteBalance: 3800, bounces: 6, renderScale: 1, maxSamples: 2000 },
 		shade: { form: 'Drum', ...FORM_PRESETS.Drum, thickness: 1.5, mount: 1.22, skin: true },

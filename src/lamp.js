@@ -10,6 +10,7 @@ import { CanvasTexture, NoColorSpace, BufferGeometry, BufferAttribute, ShaderMat
 import { phLayout, tierProfile, shieldProfile, revolveShell, phCoverage, tierCount, tierSurface, facetFactor, MAX_TIERS } from './ph.js';
 import { ROOM } from './room.js';
 import { constellationLayout, MAX_ORBS } from './orbs.js';
+import { armCurve, normalizeMountArms, MAX_MOUNT_ARMS } from './arms.js';
 
 export const MAX_BULBS = 6;
 export { MAX_ORBS };
@@ -62,6 +63,8 @@ function shellPair( matA, matB ) {
 export function createLamp() {
 
 	const group = new Group();
+	const head = new Group();
+	group.add( head );
 
 	const metal = new MeshStandardMaterial( { color: '#2d2823', metalness: 1, roughness: 0.38 } );
 	const socketMat = new MeshStandardMaterial( { color: '#d8d2c6', roughness: 0.5 } );
@@ -70,12 +73,13 @@ export function createLamp() {
 	base.position.y = 0.014;
 	const pole = new Mesh( new CylinderGeometry( 0.011, 0.011, 1, 24 ), metal );
 	const hub = new Mesh( new SphereGeometry( 0.018, 24, 12 ), metal );
-	group.add( base, pole, hub );
+	group.add( base, pole );
+	head.add( hub );
 
 	// Spider: three rods from the hub to the top rim, bent to follow the inside of the shade.
 	const spider = new Mesh( new BufferGeometry(), metal );
 	spider.castShadow = true;
-	group.add( spider );
+	head.add( spider );
 	const rodGeo = new CylinderGeometry( 0.0035, 0.0035, 1, 8 );
 
 	// Pendant hardware: ceiling canopy, suspension cord or rod, and a stem from the PH top cap
@@ -85,12 +89,13 @@ export function createLamp() {
 	const canopy = new Mesh( unitCyl, cordMat );
 	const cord = new Mesh( new CylinderGeometry( 1, 1, 1, 12 ), cordMat );
 	const stem = new Mesh( rodGeo, metal );
-	group.add( canopy, cord, stem );
+	group.add( canopy, cord );
+	head.add( stem );
 
 	// PH tiers: each tier, the glare shield and the reflector cone is a shell with two
 	// materials, [ top / bowl inside, underside / bowl outside ].
 	const phGroup = new Group();
-	group.add( phGroup );
+	head.add( phGroup );
 	const shell = () => shellPair( new MeshPhysicalMaterial( { side: DoubleSide } ), new MeshPhysicalMaterial( { side: DoubleSide } ) );
 	const tierMeshes = Array.from( { length: MAX_TIERS }, shell );
 	const shieldMesh = shell();
@@ -102,13 +107,13 @@ export function createLamp() {
 	// Preview-only stand-in for the light a PH stack bounces down off its undersides.
 	const bounce = new SpotLight( '#fff', 0, 0, Math.PI * 0.42, 1, 2 );
 	bounce.castShadow = false;
-	group.add( bounce, bounce.target );
+	head.add( bounce, bounce.target );
 
 	// Shade: group 0 = outer wall + rims, group 1 = inner wall (lining).
 	const outerMat = new MeshPhysicalMaterial( { side: DoubleSide } );
 	const innerMat = new MeshPhysicalMaterial( { side: DoubleSide } );
 	const shade = shellPair( outerMat, innerMat );
-	group.add( shade );
+	head.add( shade );
 
 	// Stick structures: ribs/rings and basket weave, each one merged mesh with its own material.
 	// Double-sided so path-traced occlusion doesn't depend on face orientation.
@@ -144,7 +149,7 @@ export function createLamp() {
 		transparent: true, depthFunc: GreaterDepth, depthWrite: false,
 	} ) );
 	ribsGhost.renderOrder = 10;
-	group.add( ribsMesh, weaveMesh, ribsGhost );
+	head.add( ribsMesh, weaveMesh, ribsGhost );
 	const maskCanvas = document.createElement( 'canvas' );
 	const maskTexture = new CanvasTexture( maskCanvas );
 	maskTexture.colorSpace = NoColorSpace;
@@ -182,11 +187,11 @@ export function createLamp() {
 			// radius / tan(angle). A small penumbra keeps smoothstep's edges distinct.
 			const spot = new PhysicalSpotLight( '#fff', 1, 0, Math.PI / 2, 0.02, 2 );
 			spot.userData.dir = dir;
-			group.add( spot, spot.target );
+			head.add( spot, spot.target );
 			return spot;
 
 		} );
-		group.add( light, glass, socket, arm, diffuse );
+		head.add( light, glass, socket, arm, diffuse );
 		bulbs.push( { light, glass, socket, arm, diffuse, hemis } );
 
 	}
@@ -197,6 +202,10 @@ export function createLamp() {
 	// (tiny emissive surfaces firefly); preview globes get a faint glow.
 	const orbGroup = new Group();
 	group.add( orbGroup );
+
+	const armMesh = new Mesh( new BufferGeometry(), metal );
+	armMesh.castShadow = true;
+	group.add( armMesh );
 	const orbRods = new Mesh( new BufferGeometry(), metal );
 	orbRods.castShadow = true;
 	orbGroup.add( orbRods );
@@ -205,7 +214,7 @@ export function createLamp() {
 	for ( let i = 0; i < MAX_ORBS; i ++ ) {
 
 		const glass = new Mesh( orbGeo, new MeshPhysicalMaterial( {
-			color: '#f4f1ea', roughness: 0.42, transmission: 0.82, ior: 1.5, thickness: 0.08, side: DoubleSide,
+			color: '#f4f1ea', roughness: 0.62, transmission: 0.42, ior: 1.5, thickness: 0.02, side: DoubleSide,
 		} ) );
 		glass.castShadow = false;
 		const bulb = new Mesh( bulbGeo, new MeshPhysicalMaterial( {
@@ -244,6 +253,41 @@ export function createLamp() {
 
 	ribsGhost.castShadow = ribsGhost.receiveShadow = false;
 	topCap.castShadow = true;
+
+	const heads = [ head ];
+	for ( let i = 1; i < MAX_MOUNT_ARMS; i ++ ) {
+
+		const clone = head.clone( true );
+		clone.visible = false;
+		group.add( clone );
+		heads.push( clone );
+
+	}
+
+	function copyHead( src, dst ) {
+
+		dst.visible = src.visible;
+		dst.position.copy( src.position );
+		dst.quaternion.copy( src.quaternion );
+		dst.scale.copy( src.scale );
+		if ( src.isLight ) {
+
+			dst.intensity = src.intensity;
+			dst.color.copy( src.color );
+			dst.visible = src.visible;
+
+		}
+
+		if ( src.geometry && dst && dst.geometry !== src.geometry ) dst.geometry = src.geometry;
+		if ( ! dst ) return;
+		for ( let i = 0; i < src.children.length; i ++ ) {
+
+			if ( ! dst.children[ i ] ) dst.add( src.children[ i ].clone( true ) );
+			copyHead( src.children[ i ], dst.children[ i ] );
+
+		}
+
+	}
 
 	const _d = new Vector3(), _q = new Quaternion(), _up = new Vector3( 0, 1, 0 );
 	function placeRod( mesh, from, to ) {
@@ -289,7 +333,7 @@ export function createLamp() {
 
 	}
 
-	let lastGeomKey = '', lastPerfKey = '', lastRibsKey = '', lastWeaveKey = '', lastMaskKey = '', lastPHKey = '', lastPlaceKey = '', lastSpiderKey = '', lastOrbKey = '';
+	let lastGeomKey = '', lastPerfKey = '', lastRibsKey = '', lastWeaveKey = '', lastMaskKey = '', lastPHKey = '', lastPlaceKey = '', lastSpiderKey = '', lastOrbKey = '', lastArmKey = '';
 
 	function setVisible( obj, v, changes ) {
 
@@ -363,12 +407,15 @@ export function createLamp() {
 		const isOrbs = !! ob?.enabled;
 		const isPH = ph.enabled && ! isOrbs;
 		const pendant = mt.type === 'pendant' || isOrbs;
+		normalizeMountArms( mt );
+		const armCount = isOrbs ? 1 : mt.arms;
 		const layout = isPH ? phLayout( ph, bs, ! pendant ) : null;
 		const orbLayout = isOrbs ? constellationLayout( ob ) : null;
 		// Body frame: y of the body's lowest point. Floor lamps stand it at `mount`;
-		// pendants hang its top `drop` below the ceiling.
+		// pendants hang its top `drop` below the ceiling. Multi-arm heads sit on each
+		// arm tip, so their local body y is 0 (floor) or −height (pendant).
 		const bodyH = isOrbs ? orbLayout.height : isPH ? layout.height : s.height;
-		const bodyY = pendant ? Math.max( 0.3, ROOM.height - mt.drop - bodyH ) : s.mount;
+		const bodyY = armCount > 1 ? ( pendant ? - bodyH : 0 ) : pendant ? Math.max( 0.3, ROOM.height - mt.drop - bodyH ) : s.mount;
 
 		const geomKey = JSON.stringify( s );
 		if ( geomKey !== lastGeomKey ) {
@@ -533,10 +580,12 @@ export function createLamp() {
 				mat.color.set( ob.color );
 				mat.roughness = ob.roughness;
 				mat.metalness = ob.metalness;
-				mat.transmission = ob.translucency;
-				mat.thickness = ob.size * 1.4;
+				// Frosted, not clear glass: keep transmission modest so the orb reads as a
+				// coloured diffuser rather than a thick refractive ball.
+				mat.transmission = Math.min( ob.translucency, 0.55 );
+				mat.thickness = ob.size * 0.35;
 				mat.attenuationColor.set( ob.color );
-				mat.attenuationDistance = ob.translucency > 0 ? ob.size * ( ob.preset === 'Frosted black' ? 0.7 : 2.2 ) : Infinity;
+				mat.attenuationDistance = ob.translucency > 0 ? ob.size * 3.2 : Infinity;
 
 			}
 
@@ -922,8 +971,66 @@ export function createLamp() {
 
 		envMode = mode;
 		applyEnvironment();
-		changes.center = new Vector3( 0, bodyY + bodyH / 2, 0 );
-		changes.radius = isOrbs ? orbLayout.radius : isPH ? ph.diameter / 2 : Math.max( s.topRadius, s.bottomRadius ) + Math.max( s.bulge, 0 ) * ( 1 + ( s.lobeDepth || 0 ) );
+
+		head.position.set( 0, 0, 0 );
+		head.visible = true;
+		if ( armCount === 1 ) {
+
+			setVisible( armMesh, false, changes );
+			for ( let i = 1; i < heads.length; i ++ ) heads[ i ].visible = false;
+
+		} else {
+
+			const branchY = pendant ? ROOM.height - mt.drop * 0.42 : Math.max( 0.45, s.mount * 0.62 );
+			const branch = new Vector3( 0, branchY, 0 );
+			const curves = [];
+			for ( let i = 0; i < armCount; i ++ ) {
+
+				const curve = armCurve( branch, mt.armList[ i ], i, armCount, pendant );
+				curves.push( curve );
+				const tip = curve.tip;
+				heads[ i ].visible = true;
+				heads[ i ].position.copy( tip );
+				if ( i > 0 ) copyHead( head, heads[ i ] );
+				heads[ i ].position.copy( tip );
+
+			}
+
+			for ( let i = armCount; i < heads.length; i ++ ) heads[ i ].visible = false;
+
+			const armKey = JSON.stringify( [ branchY, armCount, mt.armList, pendant ] );
+			if ( armKey !== lastArmKey ) {
+
+				armMesh.geometry.dispose();
+				armMesh.geometry = buildTubesGeometry( curves.map( curve => ( {
+					points: curve.points,
+					side: new Vector3( - Math.sin( curve.yaw ), 0, Math.cos( curve.yaw ) ),
+				} ) ), 0.007 );
+				lastArmKey = armKey;
+				changes.geometry = true;
+
+			}
+
+			setVisible( armMesh, true, changes );
+			if ( pendant ) {
+
+				placeRod( cord, new Vector3( 0, ROOM.height - 0.03, 0 ), branch );
+				cord.scale.x = cord.scale.z = mt.suspension === 'rod' ? 0.006 : 0.0025;
+
+			} else {
+
+				pole.position.y = ( 0.028 + branchY ) / 2;
+				pole.scale.y = branchY - 0.028;
+
+			}
+
+			changes.geometry = true;
+
+		}
+
+		const spread = armCount > 1 ? 0.45 : 0;
+		changes.center = new Vector3( 0, ( armCount > 1 ? ( pendant ? ROOM.height - mt.drop : s.mount ) : bodyY ) + bodyH / 2, 0 );
+		changes.radius = ( isOrbs ? orbLayout.radius : isPH ? ph.diameter / 2 : Math.max( s.topRadius, s.bottomRadius ) + Math.max( s.bulge, 0 ) * ( 1 + ( s.lobeDepth || 0 ) ) ) + spread;
 		return changes;
 
 	}

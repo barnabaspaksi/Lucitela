@@ -19,7 +19,8 @@ Requires a WebGL2 browser. A discrete GPU makes the path tracer converge in seco
 The editor is split into three panels. A **horizontal bar** across the top holds the design preset,
 lamp type, mount and render mode. A **General** panel on the left holds the everyday settings that
 shape the lamp. A separate **Fine tuning** panel on the right holds the rest, so general choices and
-detail work stay visually apart. Controls that don't apply to the current lamp are hidden; for
+detail work stay visually apart. The fine-tuning panel has an icon strip for jumping
+to Shape, Material, Constellation, Ribs, Weave, Mount, Light sources, Room and Render. Controls that don't apply to the current lamp are hidden; for
 example, profile controls are hidden while a PH lamp or an orb constellation is selected, and
 floor-stand height is hidden for a pendant. Settings of a feature that is switched off, such as rib
 sizes with ribs off, are greyed out.
@@ -28,18 +29,18 @@ sizes with ribs off, are greyed out.
 |---|---|
 | **Bar** | Design preset; lamp type: a *single shade*, *layered reflectors (PH)* or an *orb constellation*; mount; preview or path traced |
 | General · Shape | Single shade: profile preset (drum, empire, bell, globe, tulip, pleated, hexagon, saucer, barrel, lantern, pattypan), height, top and bottom openings, slope/bulge, pattypan bump count and size, facets. Fine tuning: profile curve, pleats and pleat depth, wall thickness. PH: tier count (1–5), diameter, diameter ratio per tier, tier depth, profile curve (1 = cone), spacing, facets; fine tuning: inner opening, wall thickness, and per-tier overrides (diameter ×, depth ×, profile curve ×, facets, extra drop, material) so each tier can be shaped like a shade of its own |
-| General · Constellation | Branching: branches per split, branching levels, orb count, orb radius, ellipsoid stretch, frosted white or black material. Fine tuning: branch spread, arm length, roughness, metalness, translucency |
+| General · Constellation | Arms (3–6), each arm single or forked, orb radius, ellipsoid stretch, frosted orb colour. Orb count always equals the number of branch ends. Fine tuning: branch spread, arm length, roughness, metalness, translucency |
 | General · Material | Single shade: skin on/off, material preset, colour, translucency; fine tuning: density/absorption, roughness, metalness, IOR, woven fabric texture and thread density; an optional opaque inner lining; perforation (dots, diamonds, stars, slots or spiral). PH: one material for all tiers (matte white, painted metal, opal glass, brushed brass or copper, aluminium, reflector colours) and matte white undersides |
 | General · Glare shield & cone | PH only: the bottom glare-shield dish (diameter, dish depth, distance below the bulb, material) and the inner reflector cone (diameter, height, material) |
 | General · Ribs & rings | Meridional ribs following the profile (count, twist into spirals, width, thickness), rings and rims, inside or outside the skin, with their own material (steel wire, brass, cane, rattan…). On a PH lamp they run over every tier |
 | General · Basket weave | Two opposing helical strand families in a plain over/under weave: strands per direction, strand angle, width, thickness, over/under depth, binding rims, material; shows the resulting openness. On a PH lamp every tier is woven |
-| **Mount** | Floor lamp (stand height) or pendant (drop from the ceiling, cord or rod; fine tuning: canopy diameter, cord colour), for any lamp |
+| **Mount** | Floor lamp (stand height) or pendant (drop from the ceiling, cord or rod; fine tuning: canopy diameter, cord colour), for any lamp. Up to 3 arms branch from the same stem; each arm has its own angle and bulge, and carries its own shade and bulb. Older saves load as a single arm |
 | **Light sources** | 1–6 bulbs: colour temperature (K), lumens; fine tuning: height in the lamp, bulb radius (shadow softness), ring radius and vertical stagger for several bulbs, and per bulb on/off, colour temperature and lumens |
 | **Room** | Wall colour, floor wood tone; fine tuning: a dusk window with its own colour temperature |
 | **Render** | Preview or path traced, exposure, save image; fine tuning: tone mapping, white balance, and the path tracer's bounces, resolution and sample limit |
 | **Save & load** | Export and import JSON, reset |
 
-Designs persist in `localStorage` and can be exported and imported as JSON; designs saved by older versions load with the newer settings at their defaults (structures and PH tiers off, skin on, floor mount, round tiers without overrides, pattypan bumps off, constellation off). A saved *Saucer pendant* look loads as *Nelson saucer*. "save image" writes a PNG.
+Designs persist in `localStorage` and can be exported and imported as JSON; designs saved by older versions load with the newer settings at their defaults (structures and PH tiers off, skin on, floor mount, round tiers without overrides, pattypan bumps off, constellation off, a single mount arm). A saved *Saucer pendant* look loads as *Nelson saucer*. A saved *Black orb constellation* loads as a dark frosted constellation. "save image" writes a PNG.
 
 ## Stick structures
 
@@ -83,10 +84,12 @@ openings stay circular.
 
 Pendant clusters of frosted orbs or ellipsoids on a branching rod skeleton, in the manner of boutique
 hotel chandeliers. Each orb holds a small bulb, so light comes from inside the glass in both render
-modes. Branching (splits, levels, spread, arm length), orb count, size, stretch and material
-(frosted white or frosted black, plus colour and translucency) are editable.
+modes. The skeleton is a simple set: 3–6 arms, each arm either a single tip or a two-way fork.
+Every branch end carries an orb, so the bulb count always matches the structure. The orbs are
+frosted, with a colour picker; spread, arm length, size, stretch and translucency are editable.
+A saved *Black orb constellation* loads as a dark frosted constellation.
 
-Presets: *Frosted constellation* and *Black orb constellation*.
+Preset: *Frosted constellation*.
 
 ## Two render modes
 
@@ -122,12 +125,13 @@ src/ph.js       PH tier layout and shell-of-revolution geometry
 src/shade.js    parametric shade shell geometry, weave normal map, perforation alpha map
 src/structure.js  ribs, rings and over/under basket weave as swept tubes; preview rib mask
 src/orbs.js     branching skeleton layout for orb constellations
+src/arms.js     multi-arm floor and pendant mount curves
 src/room.js     room, wood floor texture, dusk window area light
 src/kelvin.js   blackbody colour temperature to linear RGB
 src/presets.js  form, material and full-look presets, default state
 src/ui.js       multi-panel lil-gui editor
 scripts/capture.mjs  headless smoke test and screenshots (Playwright)
-scripts/check-saves.mjs  checks that v1–v4 saves still load and v5 designs round-trip
+scripts/check-saves.mjs  checks that v1–v6 saves still load and v7 designs round-trip
 scripts/check-clearance.mjs  checks that ribs, rings, weaves and spider rods never pierce the skin
 ```
 
