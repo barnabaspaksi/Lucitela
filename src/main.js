@@ -12,6 +12,7 @@ import { defaultState, phTier, LOOKS } from './presets.js';
 import { normalizeOrbs } from './orbs.js';
 import { normalizeMountArms } from './arms.js';
 import { MAX_TIERS } from './ph.js';
+
 import { buildGui } from './ui.js';
 import './style.css';
 
@@ -100,10 +101,17 @@ function updateProbe() {
 function loadState() {
 
 	const base = defaultState();
+	let savedPH = null, savedVersion = base.version;
 	try {
 
 		const saved = JSON.parse( localStorage.getItem( STORAGE_KEY ) );
-		if ( saved ) merge( base, { ...saved, version: base.version } );
+		if ( saved ) {
+
+			savedPH = saved.ph ?? null;
+			savedVersion = saved.version ?? 1;
+			merge( base, { ...saved, version: base.version } );
+
+		}
 
 	} catch { /* ignore corrupt storage */ }
 
@@ -111,6 +119,7 @@ function loadState() {
 	if ( params.get( 'mode' ) ) base.render.mode = params.get( 'mode' );
 	normalizeBulbs( base );
 	normalizeTiers( base );
+	normalizePHCurve( base.ph, savedPH, savedVersion );
 	normalizeOrbs( base.orbs );
 	normalizeMountArms( base.mount );
 	if ( base.look === 'Saucer pendant' ) base.look = 'Nelson saucer';
@@ -130,6 +139,28 @@ function merge( target, saved ) {
 		if ( v === undefined || v === null ) continue;
 		if ( t && typeof t === 'object' && ! Array.isArray( t ) && typeof v === 'object' ) merge( t, v );
 		else if ( typeof t === typeof v || t === null ) target[ k ] = v;
+
+	}
+
+}
+
+// Saves before version 8 used the power-law curve and a geometric taper. Keep that look
+// unless the file already stores the newer curve and progression.
+function normalizePHCurve( ph, savedPH, savedVersion ) {
+
+	if ( savedVersion >= 8 && savedPH?.curve ) {
+
+		ph.curve = savedPH.curve === 'power' ? 'power' : 'spiral';
+		ph.legacyTaper = !! savedPH.legacyTaper;
+		if ( savedPH.progression != null ) ph.progression = savedPH.progression;
+		return;
+
+	}
+
+	if ( savedPH ) {
+
+		ph.curve = 'power';
+		ph.legacyTaper = true;
 
 	}
 

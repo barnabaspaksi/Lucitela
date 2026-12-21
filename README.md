@@ -28,7 +28,7 @@ sizes with ribs off, are greyed out.
 | Area | Controls |
 |---|---|
 | **Bar** | Design preset; lamp type: a *single shade*, *layered reflectors (PH)* or an *orb constellation*; mount; preview or path traced |
-| General · Shape | Single shade: profile preset (drum, empire, bell, globe, tulip, pleated, hexagon, saucer, barrel, lantern, pattypan), height, top and bottom openings, slope/bulge, pattypan bump count and size, facets. Fine tuning: profile curve, pleats and pleat depth, wall thickness. PH: tier count (1–5), diameter, diameter ratio per tier, tier depth, profile curve (1 = cone), spacing, facets; fine tuning: inner opening, wall thickness, and per-tier overrides (diameter ×, depth ×, profile curve ×, facets, extra drop, material) so each tier can be shaped like a shade of its own |
+| General · Shape | Single shade: profile preset (drum, empire, bell, globe, tulip, pleated, hexagon, saucer, barrel, lantern, pattypan), height, top and bottom openings, slope/bulge, pattypan bump count and size, facets. Fine tuning: profile curve, pleats and pleat depth, wall thickness. PH: tier count (1–5), diameter, tier progression, tier depth, curve (logarithmic spiral or power law), profile curve in power-law mode, spacing, facets, and a live glare readout; fine tuning: inner opening, wall thickness, and per-tier overrides (diameter ×, depth ×, profile curve ×, facets, extra drop, material) so each tier can be shaped like a shade of its own |
 | General · Constellation | Arms (3–6), each arm single or forked, orb radius, ellipsoid stretch, frosted orb colour. Orb count always equals the number of branch ends. Fine tuning: branch spread, arm length, roughness, metalness, translucency |
 | General · Material | Single shade: skin on/off, material preset, colour, translucency; fine tuning: density/absorption, roughness, metalness, IOR, woven fabric texture and thread density; an optional opaque inner lining; perforation (dots, diamonds, stars, slots or spiral). PH: one material for all tiers (matte white, painted metal, opal glass, brushed brass or copper, aluminium, reflector colours) and matte white undersides |
 | General · Glare shield & cone | PH only: the bottom glare-shield dish (diameter, dish depth, distance below the bulb, material) and the inner reflector cone (diameter, height, material) |
@@ -40,7 +40,7 @@ sizes with ribs off, are greyed out.
 | **Render** | Preview or path traced, exposure, save image; fine tuning: tone mapping, white balance, and the path tracer's bounces, resolution and sample limit |
 | **Save & load** | Export and import JSON, reset |
 
-Designs persist in `localStorage` and can be exported and imported as JSON; designs saved by older versions load with the newer settings at their defaults (structures and PH tiers off, skin on, floor mount, round tiers without overrides, pattypan bumps off, constellation off, a single mount arm). A saved *Saucer pendant* look loads as *Nelson saucer*. A saved *Black orb constellation* loads as a dark frosted constellation. "save image" writes a PNG.
+Designs persist in `localStorage` and can be exported and imported as JSON; designs saved by older versions load with the newer settings at their defaults (structures and PH tiers off, skin on, floor mount, round tiers without overrides, pattypan bumps off, constellation off, a single mount arm, and for PH lamps the power-law curve with the earlier geometric taper). A saved *Saucer pendant* look loads as *Nelson saucer*. A saved *Black orb constellation* loads as a dark frosted constellation. "save image" writes a PNG.
 
 ## Stick structures
 
@@ -62,14 +62,17 @@ weave* (open rattan barrel), *Black cane lattice*, *Cane over linen* and *Brass 
 
 ## PH layered lamps
 
-Inspired by Poul Henningsen's PH 5 and the classic three-shade system: each tier is a shell of
-revolution whose profile drops as s^curvature from its inner opening out to its rim, so it steepens
-towards the rim like a PH shade. Tiers step down by the spacing and are pushed apart if they would
-touch. Seen from normal angles the tiers, the bottom glare-shield bowl and the inner reflector cone
-hide the bulb, and the light reaches the room mainly by bouncing off the tier undersides. That makes
-the light soft and glare-free. The path tracer computes this bounce exactly. The preview adds a
+Inspired by Poul Henningsen's PH 5 and the classic three-shade system. Each tier is a shell of
+revolution. The default curve is a logarithmic spiral centred on the bulb, so light meets the shade
+at a constant angle of incidence. A power-law profile, y dropping as s^curvature, remains available.
+Whole-number PH shades follow a 3:2:1 diameter series; the tier-progression slider defaults to that
+series, and 4–5 tiers continue it as 4:3:2:1 and 5:4:3:2:1. Tiers step down by the spacing and are
+pushed apart if they would touch. The glare readout reports `phCoverage` and whether rays from the
+bulb toward normal eye level are blocked. Seen from those angles the tiers, the bottom glare-shield
+bowl and the inner reflector cone hide the bulb, and the light reaches the room mainly by bouncing
+off the tier undersides. The path tracer computes this bounce exactly. The preview adds a
 downward bounce light sized from how much of the bulb's light the stack intercepts and the
-undersides' albedo.
+undersides' albedo. Older saves keep the power-law curve and the previous geometric taper.
 
 Presets: *PH 5 classic* (white with a red reflector cone), *PH 5 hues* (graded greens, blue cone),
 *PH 3-shade opal* (opal glass on a rod), *PH brass floor* and *PH copper 4-tier*.
@@ -131,7 +134,7 @@ src/kelvin.js   blackbody colour temperature to linear RGB
 src/presets.js  form, material and full-look presets, default state
 src/ui.js       multi-panel lil-gui editor
 scripts/capture.mjs  headless smoke test and screenshots (Playwright)
-scripts/check-saves.mjs  checks that v1–v6 saves still load and v7 designs round-trip
+scripts/check-saves.mjs  checks that v1–v7 saves still load and v8 designs round-trip
 scripts/check-clearance.mjs  checks that ribs, rings, weaves and spider rods never pierce the skin
 ```
 

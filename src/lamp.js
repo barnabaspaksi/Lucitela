@@ -7,7 +7,7 @@ import { lightColor } from './kelvin.js';
 import { PhysicalSpotLight } from 'three-gpu-pathtracer';
 import { buildRibsGeometry, buildWeaveGeometry, drawStructureShadowMask, shadeSurface, spiderPath, buildTubesGeometry } from './structure.js';
 import { CanvasTexture, NoColorSpace, BufferGeometry, BufferAttribute, ShaderMaterial, GreaterDepth, SpotLight } from 'three';
-import { phLayout, tierProfile, shieldProfile, revolveShell, phCoverage, tierCount, tierSurface, facetFactor, MAX_TIERS } from './ph.js';
+import { phLayout, tierProfile, shieldProfile, revolveShell, phCoverage, tierCount, tierSurface, tierY, facetFactor, MAX_TIERS } from './ph.js';
 import { ROOM } from './room.js';
 import { constellationLayout, MAX_ORBS } from './orbs.js';
 import { armCurve, normalizeMountArms, MAX_MOUNT_ARMS } from './arms.js';
@@ -499,7 +499,7 @@ export function createLamp() {
 
 						const up = layout.tiers[ i - 1 ], lo = layout.tiers[ i ];
 						const r = Math.max( lo.rIn + 0.004, up.rIn + 0.004 );
-						const yUp = up.yTop - up.depth * Math.pow( Math.min( 1, ( r - up.rIn ) / ( up.rRim - up.rIn ) ), up.curvature ) - phThick;
+						const yUp = tierY( up, r ) - phThick;
 						placeStrut( k ++, at( r, yUp, up ), at( lo.rIn + 0.004, lo.yTop - phThick, lo ) );
 
 					}
