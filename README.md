@@ -37,10 +37,10 @@ sizes with ribs off, are greyed out.
 | **Mount** | Floor lamp (stand height) or pendant (drop from the ceiling, cord or rod; fine tuning: canopy diameter, cord colour), for any lamp. Up to 3 arms branch from the same stem; each arm has its own angle and bulge, and carries its own shade and bulb. Older saves load as a single arm |
 | **Light sources** | 1–6 bulbs: colour temperature (K), lumens; fine tuning: height in the lamp, bulb radius (shadow softness), ring radius and vertical stagger for several bulbs, and per bulb on/off, colour temperature and lumens |
 | **Room** | Wall colour, floor wood tone; fine tuning: a dusk window with its own colour temperature |
-| **Render** | Preview or path traced, exposure, save image; fine tuning: tone mapping, white balance, and the path tracer's bounces, resolution and sample limit |
+| **Render** | Preview or path traced, exposure, lamp halo, save image; fine tuning: tone mapping, white balance, and the path tracer's bounces, resolution and sample limit |
 | **Save & load** | Export and import JSON, reset |
 
-Designs persist in `localStorage` and can be exported and imported as JSON; designs saved by older versions load with the newer settings at their defaults (structures and PH tiers off, skin on, floor mount, round tiers without overrides, pattypan bumps off, constellation off, a single mount arm). A saved *Saucer pendant* look loads as *Nelson saucer*. A saved *Black orb constellation* loads as a dark frosted constellation. "save image" writes a PNG.
+Designs persist in `localStorage` and can be exported and imported as JSON; designs saved by older versions load with the newer settings at their defaults (structures and PH tiers off, skin on, floor mount, round tiers without overrides, pattypan bumps off, constellation off, a single mount arm, lamp halo on). A saved *Saucer pendant* look loads as *Nelson saucer*. A saved *Black orb constellation* loads as a dark frosted constellation. "save image" writes a PNG.
 
 ## Stick structures
 
@@ -115,11 +115,13 @@ Preset: *Frosted constellation*.
 - A **white balance** setting (in Kelvin) divides every emitter by the white point's colour. Because
   light transport is linear, this is an exact von Kries adaptation of the final image, like a camera's WB.
 - Scene units are metres. Tone mapping defaults to Khronos PBR Neutral, which keeps material colours faithful; AgX and ACES are available. Exposure is adjustable. Press `H` to hide the editor for clean renders.
+- A **lamp halo** toggle (on by default) adds a tight optical glow around pixels that already sit at or above screen white. It is a thresholded linear-HDR bloom before tone mapping, so bright translucent shades pick up a short local fringe while opaque or dark materials stay crisp. Turning it off skips the extra passes entirely.
 
 ## Code map
 
 ```
 src/main.js     renderer, camera, path tracer integration, state and persistence
+src/halo.js     optional thresholded HDR halo before tone mapping
 src/lamp.js     lamp assembly: shade materials, PH tiers, bulbs and lights, floor stand or pendant hardware
 src/ph.js       PH tier layout and shell-of-revolution geometry
 src/shade.js    parametric shade shell geometry, weave normal map, perforation alpha map
@@ -131,7 +133,7 @@ src/kelvin.js   blackbody colour temperature to linear RGB
 src/presets.js  form, material and full-look presets, default state
 src/ui.js       multi-panel lil-gui editor
 scripts/capture.mjs  headless smoke test and screenshots (Playwright)
-scripts/check-saves.mjs  checks that v1–v6 saves still load and v7 designs round-trip
+scripts/check-saves.mjs  checks that v1–v7 saves still load and v8 designs round-trip
 scripts/check-clearance.mjs  checks that ribs, rings, weaves and spider rods never pierce the skin
 ```
 
