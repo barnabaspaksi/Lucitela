@@ -84,7 +84,7 @@ export function phFinish( finish, color ) {
 export function defaultPH() {
 
 	return {
-		enabled: false, tiers: 3, diameter: 0.5, taper: 0.66, depth: 0.1, curvature: 1.9, spacing: 0.06, opening: 0.42, sides: 0,
+		enabled: false, tiers: 3, diameter: 0.5, taper: 0.66, progression: 1, legacyTaper: false, curve: 'spiral', depth: 0.1, curvature: 1.9, spacing: 0.06, opening: 0.42, sides: 0,
 		thickness: 1.2, whiteUndersides: true, finish: 'Matte white',
 		list: Array.from( { length: 5 }, () => phTier( 'Matte white' ) ),
 		shield: { enabled: true, diameter: 0.13, depth: 0.03, offset: 0.035, ...phFinish( 'Matte white' ) },
@@ -217,7 +217,7 @@ export const LOOKS = {
 export function defaultState() {
 
 	return {
-		version: 7,
+		version: 8,
 		look: 'Paper drum',
 		render: { mode: 'Preview', exposure: 0.16, toneMapping: 'Neutral', whiteBalance: 3800, bounces: 6, renderScale: 1, maxSamples: 2000 },
 		shade: { form: 'Drum', ...FORM_PRESETS.Drum, thickness: 1.5, mount: 1.22, skin: true },

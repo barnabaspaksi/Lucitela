@@ -1,7 +1,7 @@
 import GUI from 'lil-gui';
 import { FORM_PRESETS, MATERIAL_PRESETS, LOOKS, STICK_MATERIALS, PH_FINISHES, defaultRibs, defaultWeave, defaultPH } from './presets.js';
 import { defaultOrbs, normalizeOrbs, MIN_ARMS, MAX_ARMS } from './orbs.js';
-import { tierCount, phLayout, tierSurface } from './ph.js';
+import { tierCount, phLayout, tierSurface, phGlare } from './ph.js';
 import { weaveOpenness, shadeSurface } from './structure.js';
 import { MAX_BULBS } from './lamp.js';
 import { MAX_MOUNT_ARMS, normalizeMountArms } from './arms.js';
@@ -103,10 +103,19 @@ export function buildGui( state, cb ) {
 	} );
 	fTiers.add( state.ph, 'diameter', 0.15, 0.8, 0.005 ).name( 'diameter (m)' ).onChange( change );
 	const cTaper = fTiers.add( state.ph, 'taper', 0.4, 1, 0.01 ).name( 'diameter ratio per tier' ).onChange( change );
+	const cProgression = fTiers.add( state.ph, 'progression', 0, 1, 0.01 ).name( 'tier progression' ).onChange( () => {
+
+		state.ph.legacyTaper = false;
+		change();
+
+	} );
 	fTiers.add( state.ph, 'depth', 0.02, 0.25, 0.001 ).name( 'tier depth (m)' ).onChange( change );
-	fTiers.add( state.ph, 'curvature', 0.6, 4, 0.01 ).name( 'profile curve (1 = cone)' ).onChange( change );
+	const cCurveMode = fTiers.add( state.ph, 'curve', [ 'spiral', 'power' ] ).name( 'curve' ).onChange( change );
+	const cCurvature = fTiers.add( state.ph, 'curvature', 0.6, 4, 0.01 ).name( 'profile curve (1 = cone)' ).onChange( change );
 	const cSpacing = fTiers.add( state.ph, 'spacing', 0, 0.15, 0.001 ).name( 'tier spacing (m)' ).onChange( change );
 	fTiers.add( state.ph, 'sides', 0, 12, 1 ).name( 'facets (0 = round)' ).onChange( change );
+	const glareReadout = { value: '' };
+	const cGlareReadout = fTiers.add( glareReadout, 'value' ).name( 'glare' ).disable().listen();
 
 	const fTiersFine = fineGui.addFolder( 'Shape' );
 	const cOpening = fTiersFine.add( state.ph, 'opening', 0.2, 0.8, 0.01 ).name( 'inner opening ratio' ).onChange( change );
@@ -261,17 +270,19 @@ export function buildGui( state, cb ) {
 	}
 
 	let tierFolders = [];
+	let tierCurveCtrls = [];
 	function rebuildTierFolders() {
 
 		tierFolders.forEach( f => f.destroy() );
 		tierFolders = [];
+		tierCurveCtrls = [];
 		for ( let i = 0; i < tierCount( state.ph ); i ++ ) {
 
 			const t = state.ph.list[ i ];
 			const f = fTiersFine.addFolder( `Tier ${ i + 1 }${ i === 0 ? ' (top)' : '' }` ).close();
 			f.add( t, 'diameter', 0.5, 1.5, 0.01 ).name( 'diameter ×' ).onChange( change );
 			f.add( t, 'depth', 0.3, 2, 0.01 ).name( 'depth ×' ).onChange( change );
-			f.add( t, 'curvature', 0.3, 2.5, 0.01 ).name( 'profile curve ×' ).onChange( change );
+			tierCurveCtrls.push( f.add( t, 'curvature', 0.3, 2.5, 0.01 ).name( 'profile curve ×' ).onChange( change ) );
 			f.add( t, 'sides', TIER_FACETS ).name( 'facets' ).onChange( change );
 			if ( i > 0 ) f.add( t, 'offset', - 0.03, 0.1, 0.001 ).name( 'extra drop (m)' ).onChange( change );
 			finishControls( f, t );
@@ -485,6 +496,7 @@ export function buildGui( state, cb ) {
 		Object.assign( state.weave, defaultWeave(), look.weave );
 		state.shade.skin = look.skin ?? true;
 		const ph = defaultPH();
+		state.ph.legacyTaper = false;
 		Object.assign( state.ph, ph, look.ph, {
 			shield: Object.assign( state.ph.shield, ph.shield, look.ph?.shield ),
 			cone: Object.assign( state.ph.cone, ph.cone, look.ph?.cone ),
@@ -533,9 +545,22 @@ export function buildGui( state, cb ) {
 		cLining.enable( skin );
 		perfCtrls.forEach( c => c.enable( cPattern.getValue() !== 'none' ) );
 
+		cTaper.show( !! state.ph.legacyTaper );
 		cTaper.enable( multiTier );
+		cProgression.show( ! state.ph.legacyTaper );
+		cProgression.enable( multiTier );
+		cCurveMode.show( true );
+		cCurvature.enable( state.ph.curve !== 'spiral' );
+		tierCurveCtrls.forEach( c => c.enable( state.ph.curve !== 'spiral' ) );
 		cSpacing.enable( multiTier );
 		cOpening.enable( multiTier );
+		if ( ph ) {
+
+			const glare = phGlare( phLayout( state.ph, state.bulbs, state.mount.type !== 'pendant' ) );
+			glareReadout.value = glare.text;
+			cGlareReadout.updateDisplay();
+
+		}
 		const opaque = [ ...state.ph.list.slice( 0, tierCount( state.ph ) ), state.ph.shield ].some( t => t.translucency === 0 );
 		cWhite.enable( opaque );
 		fGlare.show( ph );

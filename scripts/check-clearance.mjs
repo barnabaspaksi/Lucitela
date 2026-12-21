@@ -145,13 +145,18 @@ const phCases = {
 	'PH copper 4-tier': LOOKS[ 'PH copper 4-tier' ].ph,
 	'PH faceted, overrides': { ...defaultPH(), tiers: 4, sides: 6, list: defaultPH().list.map( ( t, i ) => ( { ...t, diameter: [ 1, 1.15, 0.9, 1.1, 1 ][ i ], sides: i === 2 ? 0 : - 1, curvature: i === 1 ? 1.5 : 1, offset: i === 3 ? 0.02 : 0 } ) ) },
 };
-for ( const [ name, ph ] of Object.entries( phCases ) ) {
+for ( const curve of [ 'spiral', 'power' ] ) {
 
-	const layout = phLayout( { ...defaultPH(), ...ph }, { height: 0.42, size: 0.03 }, false );
-	const surfaces = layout.tiers.map( t => tierSurface( t, ( ph.thickness ?? 1.2 ) / 1000 ) );
-	report( `${ name } ribs under tiers`, piercing( buildRibsGeometry( surfaces, ribs( 'inside' ), true ), surfaces, 'inside' ) );
-	report( `${ name } ribs on tiers`, piercing( buildRibsGeometry( surfaces, ribs( 'outside' ), true ), surfaces, 'outside' ) );
-	report( `${ name } weave`, piercing( buildWeaveGeometry( surfaces, weave, true ), surfaces, 'outside', 3 ) );
+	for ( const [ name, ph ] of Object.entries( phCases ) ) {
+
+		const layout = phLayout( { ...defaultPH(), ...ph, curve, progression: 1, legacyTaper: false }, { height: 0.42, size: 0.03 }, false );
+		const surfaces = layout.tiers.map( t => tierSurface( t, ( ph.thickness ?? 1.2 ) / 1000 ) );
+		const label = `${ name } ${ curve }`;
+		report( `${ label } ribs under tiers`, piercing( buildRibsGeometry( surfaces, ribs( 'inside' ), true ), surfaces, 'inside' ) );
+		report( `${ label } ribs on tiers`, piercing( buildRibsGeometry( surfaces, ribs( 'outside' ), true ), surfaces, 'outside' ) );
+		report( `${ label } weave`, piercing( buildWeaveGeometry( surfaces, weave, true ), surfaces, 'outside', 3 ) );
+
+	}
 
 }
 

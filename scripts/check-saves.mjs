@@ -1,5 +1,5 @@
 // Saved-design compatibility check: node scripts/check-saves.mjs [url]
-// Loads hand-made v1–v6 saves and a v7 round trip through localStorage and checks that
+// Loads hand-made v1–v7 saves and a v8 round trip through localStorage and checks that
 // old values survive and newer settings get their defaults.
 import { chromium } from 'playwright';
 
@@ -49,6 +49,11 @@ delete v6.mount.arms; delete v6.mount.armList;
 
 const v7 = structuredClone( current );
 v7.version = 7; v7.mount.arms = 3; v7.mount.armList[ 1 ].angle = 44; v7.mount.armList[ 1 ].bulge = 0.2;
+delete v7.ph.curve; delete v7.ph.progression; delete v7.ph.legacyTaper;
+v7.ph.enabled = true; v7.ph.taper = 0.64; v7.look = 'PH 5 classic';
+
+const v8 = structuredClone( current );
+v8.version = 8; v8.ph.enabled = true; v8.ph.curve = 'spiral'; v8.ph.progression = 0.8; v8.ph.legacyTaper = false;
 
 const saucerPendant = structuredClone( current );
 saucerPendant.version = 4; saucerPendant.look = 'Saucer pendant'; saucerPendant.shade.form = 'Saucer';
@@ -126,6 +131,10 @@ ok( 'v6 mount without arms loads as a single arm', s.mount.arms === 1 );
 
 s = await load( v7 );
 ok( 'v7 round-trips three arms with angle and bulge', s.mount.arms === 3 && s.mount.armList[ 1 ].angle === 44 && s.mount.armList[ 1 ].bulge === 0.2 );
+ok( 'v7 PH keeps the power curve and geometric taper', s.ph.curve === 'power' && s.ph.legacyTaper === true && s.ph.taper === 0.64 );
+
+s = await load( v8 );
+ok( 'v8 round-trips spiral curve and tier progression', s.ph.curve === 'spiral' && s.ph.progression === 0.8 && s.ph.legacyTaper === false );
 
 s = await load( saucerPendant );
 ok( 'saved Saucer pendant remaps to Nelson saucer', s.look === 'Nelson saucer' && s.shade.form === 'Saucer' );

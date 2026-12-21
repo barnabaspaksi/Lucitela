@@ -33,11 +33,74 @@ export function facetFactor( sides, theta ) {
 }
 
 // Tier profile: from the inner edge (s = 0, top) out to the rim (s = 1, bottom).
-// y drops as s^curvature, so curvature > 1 gives the PH dome that steepens towards the rim.
+// Power law: y drops as s^curvature, so curvature > 1 gives a dome that steepens towards the rim.
+// Logarithmic spiral: the meridian is a log spiral centred on the bulb, so every ray from the
+// bulb meets the shade at the same angle of incidence.
 export function tierY( tier, r ) {
 
-	const s = Math.min( Math.max( ( r - tier.rIn ) / ( tier.rRim - tier.rIn ), 0 ), 1 );
+	const rr = Math.min( Math.max( r, tier.rIn ), tier.rRim );
+	if ( tier.curve === 'spiral' && tier.spiral ) return spiralY( tier, rr );
+	const s = ( rr - tier.rIn ) / ( tier.rRim - tier.rIn );
 	return tier.yTop - tier.depth * Math.pow( s, tier.curvature );
+
+}
+
+function polar( r, y, bulbY ) {
+
+	const dy = y - bulbY;
+	return { rho: Math.hypot( r, dy ), phi: Math.atan2( dy, Math.max( r, 1e-6 ) ) };
+
+}
+
+// Fit the unique log spiral through the tier's inner edge and rim, centred on the bulb.
+export function fitSpiral( tier, bulbY ) {
+
+	const inner = polar( tier.rIn, tier.yTop, bulbY );
+	const rim = polar( tier.rRim, tier.yRim, bulbY );
+	const dPhi = rim.phi - inner.phi;
+	const k = Math.abs( dPhi ) < 1e-5 ? 0 : Math.log( Math.max( rim.rho, 1e-6 ) / Math.max( inner.rho, 1e-6 ) ) / dPhi;
+	tier.curve = 'spiral';
+	tier.spiral = { bulbY, rho0: inner.rho, phi0: inner.phi, phi1: rim.phi, k };
+	return tier;
+
+}
+
+function spiralRadius( spiral, phi ) {
+
+	return spiral.rho0 * Math.exp( spiral.k * ( phi - spiral.phi0 ) ) * Math.cos( phi );
+
+}
+
+function spiralY( tier, r ) {
+
+	const sp = tier.spiral;
+	let lo = Math.min( sp.phi0, sp.phi1 ), hi = Math.max( sp.phi0, sp.phi1 );
+	const rLo = spiralRadius( sp, lo ), rHi = spiralRadius( sp, hi );
+	const increasing = rHi >= rLo;
+	for ( let i = 0; i < 28; i ++ ) {
+
+		const mid = ( lo + hi ) / 2;
+		const rm = spiralRadius( sp, mid );
+		if ( ( rm < r ) === increasing ) lo = mid;
+		else hi = mid;
+
+	}
+
+	const phi = ( lo + hi ) / 2;
+	const rho = sp.rho0 * Math.exp( sp.k * ( phi - sp.phi0 ) );
+	return sp.bulbY + rho * Math.sin( phi );
+
+}
+
+// Diameter scale of tier i. New lamps use the PH series: 3 shades are 3:2:1, and 4–5 shades
+// continue as 4:3:2:1 and 5:4:3:2:1. `progression` 0 keeps every tier at the top diameter;
+// 1 is that series. Older saves set legacyTaper and keep the previous geometric ratio.
+export function tierScale( ph, i, n = tierCount( ph ) ) {
+
+	if ( ph.legacyTaper ) return Math.pow( ph.taper ?? 0.66, i );
+	const series = ( n - i ) / n;
+	const p = Math.min( 1, Math.max( 0, ph.progression ?? 1 ) );
+	return 1 - p * ( 1 - series );
 
 }
 
@@ -60,21 +123,22 @@ export function tierProfile( tier, steps = 48 ) {
 // Tier stack, glare shield, reflector cone and bulb height in body-local coordinates,
 // shifted so the lowest point sits at y = 0. Floor lamps need a hole in the shield bowl
 // for the stand's pole; pendants get a closed bowl.
-export function phLayout( ph, bulbs, pole = false ) {
+function placeTiers( ph, bulbY = null ) {
 
 	const n = tierCount( ph );
 	const R0 = ph.diameter / 2;
 	const thick = ph.thickness / 1000;
+	const spiral = bulbY != null;
 	const tiers = [];
 	for ( let i = 0; i < n; i ++ ) {
 
 		// Per-tier overrides scale what the lamp-wide settings give this tier.
 		const own = ph.list[ i ] ?? {};
-		const rRim = Math.max( 0.03, R0 * Math.pow( ph.taper, i ) * ( own.diameter ?? 1 ) );
+		const rRim = Math.max( 0.03, R0 * tierScale( ph, i, n ) * ( own.diameter ?? 1 ) );
 		const rIn = i === 0 ? Math.min( TOP_HOLE, rRim * 0.5 ) : Math.max( SHIELD_HOLE + 0.01, rRim * ph.opening );
 		const depth = ph.depth * Math.pow( rRim / R0, 0.7 ) * ( own.depth ?? 1 );
 		const sides = tierSides( ph, i );
-		const tier = { rIn, rRim, depth, curvature: ph.curvature * ( own.curvature ?? 1 ), sides, yTop: 0 };
+		const tier = { rIn, rRim, depth, curvature: ph.curvature * ( own.curvature ?? 1 ), sides, yTop: 0, curve: spiral ? 'spiral' : 'power' };
 		if ( i === 0 ) {
 
 			tier.yTop = 0;
@@ -85,6 +149,8 @@ export function phLayout( ph, bulbs, pole = false ) {
 			// A faceted tier above dips lowest mid-facet, where its outline is pulled in.
 			const above = tiers[ i - 1 ];
 			tier.yTop = above.yTop - above.depth - ph.spacing - ( own.offset ?? 0 ) + depth;
+			tier.yRim = tier.yTop - depth;
+			if ( spiral ) fitSpiral( tier, bulbY );
 			let shift = 0;
 			const inset = facetFactor( above.sides, Math.PI / Math.max( above.sides, 1 ) );
 			const r1 = Math.min( above.rRim * inset, rRim );
@@ -102,7 +168,31 @@ export function phLayout( ph, bulbs, pole = false ) {
 		}
 
 		tier.yRim = tier.yTop - depth;
+		if ( spiral ) fitSpiral( tier, bulbY );
 		tiers.push( tier );
+
+	}
+
+	return tiers;
+
+}
+
+export function phLayout( ph, bulbs, pole = false ) {
+
+	const n = tierCount( ph );
+	const thick = ph.thickness / 1000;
+	const spiral = ph.curve === 'spiral';
+	let tiers = placeTiers( ph );
+	if ( spiral ) {
+
+		// The spiral is centred on the bulb, and clearance depends on the curve, so refit
+		// until the stack and the bulb height settle.
+		for ( let iter = 0; iter < 5; iter ++ ) {
+
+			const top = tiers[ 0 ].yTop, bottom = tiers[ n - 1 ].yRim;
+			tiers = placeTiers( ph, bottom + ( top - bottom ) * bulbs.height );
+
+		}
 
 	}
 
@@ -134,6 +224,7 @@ export function phLayout( ph, bulbs, pole = false ) {
 
 		t.yTop += shift;
 		t.yRim += shift;
+		if ( t.spiral ) t.spiral.bulbY += shift;
 
 	}
 
@@ -330,5 +421,34 @@ export function phCoverage( layout, bulbPos = { r: 0, y: layout.bulbY } ) {
 
 	if ( hi > lo ) covered += solid( lo, hi );
 	return Math.min( 1, covered );
+
+}
+
+// Live glare readout. Coverage comes from phCoverage. Eye level is a band of rays leaving
+// the bulb from 25° below the horizontal to 10° above it, the directions that reach a
+// standing or seated viewer beside the lamp.
+export function phGlare( layout ) {
+
+	const coverage = phCoverage( layout );
+	const elev = ( r, y ) => Math.atan2( y - layout.bulbY, r );
+	const bands = [];
+	const band = ( a0, a1 ) => bands.push( [ Math.min( a0, a1 ), Math.max( a0, a1 ) ] );
+	for ( const t of layout.tiers ) band( elev( t.rIn, t.yTop ), elev( t.rRim, t.yRim ) );
+	if ( layout.shield ) band( - Math.PI / 2, elev( layout.shield.rRim, layout.shield.yRim ) );
+	if ( layout.cone ) band( elev( layout.cone.rIn, layout.cone.yTop ), elev( layout.cone.rRim, layout.cone.yRim ) );
+	band( elev( layout.tiers[ 0 ].rIn, layout.tiers[ 0 ].yTop ), Math.PI / 2 );
+	const covered = a => bands.some( ( [ lo, hi ] ) => a >= lo - 1e-4 && a <= hi + 1e-4 );
+	let shielded = true;
+	for ( let deg = - 25; deg <= 10; deg += 1 ) {
+
+		if ( ! covered( deg * Math.PI / 180 ) ) shielded = false;
+
+	}
+
+	const pct = Math.round( coverage * 100 );
+	return {
+		coverage, shielded,
+		text: shielded ? `shielded · ${ pct }% covered` : `bulb visible · ${ pct }% covered`,
+	};
 
 }
