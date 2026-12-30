@@ -448,6 +448,7 @@ export function buildGui( state, cb ) {
 
 	const fr = general.addFolder( 'Render' );
 	fr.add( state.render, 'exposure', 0.05, 4, 0.01 ).onChange( change );
+	fr.add( state.render, 'halo' ).name( 'lamp halo' ).onChange( change );
 	fr.add( { snapshot: cb.onSnapshot }, 'snapshot' ).name( 'save image (PNG)' );
 	const frFine = fineGui.addFolder( 'Render' );
 	frFine.add( state.render, 'toneMapping', [ 'AgX', 'Neutral', 'ACES' ] ).name( 'tone mapping' ).onChange( change );

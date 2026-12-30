@@ -13,6 +13,7 @@ import { normalizeOrbs } from './orbs.js';
 import { normalizeMountArms } from './arms.js';
 import { MAX_TIERS } from './ph.js';
 import { buildGui } from './ui.js';
+import { createHalo } from './halo.js';
 import './style.css';
 
 const STORAGE_KEY = 'lucitela.design.v1';
@@ -58,6 +59,7 @@ pathTracer.fadeDuration = 250;
 pathTracer.dynamicLowRes = true;
 pathTracer.lowResScale = 0.35;
 pathTracer.tiles.set( 2, 2 );
+const halo = createHalo( renderer );
 
 // Preview reflection probe: without an environment, metals (lamp hardware, brass and
 // copper tiers or shades) reflect nothing but the point lights' highlights and render
@@ -300,6 +302,7 @@ window.addEventListener( 'resize', () => {
 	camera.aspect = window.innerWidth / window.innerHeight;
 	camera.updateProjectionMatrix();
 	renderer.setSize( window.innerWidth, window.innerHeight );
+	halo.setSize();
 	if ( state.render.mode === 'Path traced' ) pathTracer.updateCamera();
 
 } );
@@ -336,11 +339,13 @@ function frame() {
 	if ( state.render.mode === 'Path traced' ) {
 
 		pathTracer.pausePathTracing = pathTracer.samples >= state.render.maxSamples;
-		pathTracer.renderSample();
+		if ( state.render.halo ) halo.render( () => pathTracer.renderSample() );
+		else pathTracer.renderSample();
 
 	} else {
 
-		renderer.render( scene, camera );
+		if ( state.render.halo ) halo.render( () => renderer.render( scene, camera ) );
+		else renderer.render( scene, camera );
 		if ( probeDirtyAt && performance.now() - probeDirtyAt > 120 ) {
 
 			probeDirtyAt = 0;
@@ -358,4 +363,4 @@ function frame() {
 frame();
 
 // Exposed for automated checks and console tinkering.
-window.lucitela = { state, ui, pathTracer, renderer, scene, camera, controls, applyState, ROOM, lamp };
+window.lucitela = { state, ui, pathTracer, renderer, scene, camera, controls, applyState, ROOM, lamp, halo };

@@ -217,9 +217,9 @@ export const LOOKS = {
 export function defaultState() {
 
 	return {
-		version: 7,
+		version: 8,
 		look: 'Paper drum',
-		render: { mode: 'Preview', exposure: 0.16, toneMapping: 'Neutral', whiteBalance: 3800, bounces: 6, renderScale: 1, maxSamples: 2000 },
+		render: { mode: 'Preview', exposure: 0.16, toneMapping: 'Neutral', whiteBalance: 3800, bounces: 6, renderScale: 1, maxSamples: 2000, halo: true },
 		shade: { form: 'Drum', ...FORM_PRESETS.Drum, thickness: 1.5, mount: 1.22, skin: true },
 		orbs: defaultOrbs(),
 		ribs: defaultRibs(),

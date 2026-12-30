@@ -1,5 +1,5 @@
 // Saved-design compatibility check: node scripts/check-saves.mjs [url]
-// Loads hand-made v1–v6 saves and a v7 round trip through localStorage and checks that
+// Loads hand-made v1–v7 saves and a v8 round trip through localStorage and checks that
 // old values survive and newer settings get their defaults.
 import { chromium } from 'playwright';
 
@@ -17,7 +17,7 @@ const current = await page.evaluate( () => JSON.parse( JSON.stringify( window.lu
 
 const v1 = structuredClone( current );
 for ( const k of [ 'ribs', 'weave', 'ph', 'mount', 'orbs' ] ) delete v1[ k ];
-delete v1.render.toneMapping; delete v1.shade.skin; delete v1.shade.lobes; delete v1.shade.lobeDepth; v1.version = 1;
+delete v1.render.toneMapping; delete v1.render.halo; delete v1.shade.skin; delete v1.shade.lobes; delete v1.shade.lobeDepth; v1.version = 1;
 v1.shade.height = 0.41; v1.material.color = '#123456'; v1.bulbs.list = [ { kelvin: 2200, lumens: 640, on: true } ];
 
 const v2 = structuredClone( current );
@@ -49,6 +49,10 @@ delete v6.mount.arms; delete v6.mount.armList;
 
 const v7 = structuredClone( current );
 v7.version = 7; v7.mount.arms = 3; v7.mount.armList[ 1 ].angle = 44; v7.mount.armList[ 1 ].bulge = 0.2;
+delete v7.render.halo;
+
+const v8 = structuredClone( current );
+v8.version = 8; v8.render.halo = false; v8.render.toneMapping = 'AgX'; v8.render.exposure = 0.22;
 
 const saucerPendant = structuredClone( current );
 saucerPendant.version = 4; saucerPendant.look = 'Saucer pendant'; saucerPendant.shade.form = 'Saucer';
@@ -74,6 +78,7 @@ let s = await load( v1 );
 ok( 'v1 keeps shade height / material colour', s.shade.height === 0.41 && s.material.color === '#123456' );
 ok( 'v1 keeps bulb 1 settings, list padded', s.bulbs.list[ 0 ].lumens === 640 && s.bulbs.list.length === 6 );
 ok( 'v1 gets ribs/weave off, skin on, tone mapping', ! s.ribs.enabled && ! s.weave.enabled && s.shade.skin === true && s.render.toneMapping === 'Neutral' );
+ok( 'v1 gets lamp halo on', s.render.halo === true );
 ok( 'v1 gets PH off, floor mount', ! s.ph.enabled && s.ph.list.length === 5 && s.mount.type === 'floor' );
 
 s = await load( v2 );
@@ -126,6 +131,11 @@ ok( 'v6 mount without arms loads as a single arm', s.mount.arms === 1 );
 
 s = await load( v7 );
 ok( 'v7 round-trips three arms with angle and bulge', s.mount.arms === 3 && s.mount.armList[ 1 ].angle === 44 && s.mount.armList[ 1 ].bulge === 0.2 );
+ok( 'v7 without halo loads with the halo on', s.render.halo === true );
+ok( 'v7 is upgraded to the current version', s.version === current.version );
+
+s = await load( v8 );
+ok( 'v8 round-trips halo off, AgX and exposure', s.render.halo === false && s.render.toneMapping === 'AgX' && s.render.exposure === 0.22 );
 
 s = await load( saucerPendant );
 ok( 'saved Saucer pendant remaps to Nelson saucer', s.look === 'Nelson saucer' && s.shade.form === 'Saucer' );
